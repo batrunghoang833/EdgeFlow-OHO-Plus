@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,11 +14,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -26,20 +26,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.edgeflow.oho.EdgeFlowApp
 import com.edgeflow.oho.core.compat.HyperOsHelper
 import com.edgeflow.oho.core.compat.PermissionChecker
+import com.edgeflow.oho.core.compat.ShizukuHelper
+import com.edgeflow.oho.core.model.EdgeSide
+import com.edgeflow.oho.service.EdgeFlowAccessibilityService
 import com.edgeflow.oho.service.KeepAliveService
 import com.edgeflow.oho.ui.i18n.AppStrings
 import com.edgeflow.oho.ui.screens.*
 import com.edgeflow.oho.ui.theme.EdgeFlowTheme
 
-private enum class MainTab(val icon: ImageVector) {
-    HOME(Icons.Rounded.Home),
-    HANDLES(Icons.Rounded.Swipe),
-    TOOLS(Icons.Rounded.Widgets),
-    STYLE(Icons.Rounded.Palette),
-    SYSTEM(Icons.Rounded.Settings)
+private enum class AppScreen {
+    HOME, HANDLES, TOOLS, STYLE, SYSTEM
 }
 
 class MainActivity : ComponentActivity() {
+    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -49,13 +49,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             val config by app.repository.config.collectAsStateWithLifecycle()
             val logs by app.repository.logs.collectAsStateWithLifecycle()
+            val shizukuStatus by ShizukuHelper.status.collectAsStateWithLifecycle()
             val strings = remember(config.language) { AppStrings.resolve(config.language) }
             val context = LocalContext.current
 
-            var currentTab by remember { mutableStateOf(MainTab.HOME) }
+            var screen by remember { mutableStateOf(AppScreen.HOME) }
             var selectedHandleId by remember { mutableStateOf("right_main") }
 
-            // Re-check permissions on every ON_RESUME so granting in Settings updates immediately
+            BackHandler(enabled = screen != AppScreen.HOME) {
+                screen = AppScreen.HOME
+            }
+
             var a11yEnabled by remember { mutableStateOf(PermissionChecker.isAccessibilityEnabled(context)) }
             var overlayEnabled by remember { mutableStateOf(PermissionChecker.canDrawOverlays(context)) }
             var batteryIgnored by remember { mutableStateOf(PermissionChecker.isIgnoringBatteryOptimizations(context)) }
@@ -70,6 +74,7 @@ class MainActivity : ComponentActivity() {
                 writeSettingsOk = PermissionChecker.canWriteSettings(context)
                 dndOk = PermissionChecker.hasDndPolicyAccess(context)
                 notifOk = PermissionChecker.hasNotificationPermission(context)
+                ShizukuHelper.refresh()
                 KeepAliveService.sync(context, app.repository.config.value)
             }
 
@@ -121,23 +126,29 @@ class MainActivity : ComponentActivity() {
 
             EdgeFlowTheme(themeMode = config.themeMode) {
                 Scaffold(
-                    bottomBar = {
-                        NavigationBar {
-                            MainTab.entries.forEach { tab ->
-                                val label = when (tab) {
-                                    MainTab.HOME -> strings.tabHome
-                                    MainTab.HANDLES -> strings.tabHandles
-                                    MainTab.TOOLS -> strings.tabTools
-                                    MainTab.STYLE -> strings.tabStyle
-                                    MainTab.SYSTEM -> strings.tabMore
-                                }
-                                NavigationBarItem(
-                                    selected = currentTab == tab,
-                                    onClick = { currentTab = tab },
-                                    icon = { Icon(tab.icon, contentDescription = label) },
-                                    label = { Text(label, maxLines = 1) }
+                    topBar = {
+                        if (screen != AppScreen.HOME) {
+                            TopAppBar(
+                                title = {
+                                    Text(
+                                        when (screen) {
+                                            AppScreen.HANDLES -> strings.tabHandles
+                                            AppScreen.TOOLS -> strings.tabTools
+                                            AppScreen.STYLE -> strings.tabStyle
+                                            AppScreen.SYSTEM -> strings.tabMore
+                                            AppScreen.HOME -> strings.appName
+                                        }
+                                    )
+                                },
+                                navigationIcon = {
+                                    IconButton(onClick = { screen = AppScreen.HOME }) {
+                                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+                                    }
+                                },
+                                colors = TopAppBarDefaults.topAppBarColors(
+                                    containerColor = MaterialTheme.colorScheme.background
                                 )
-                            }
+                            )
                         }
                     }
                 ) { innerPadding ->
@@ -146,13 +157,13 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        when (currentTab) {
-                            MainTab.HOME -> HomeScreen(
+                        when (screen) {
+                            AppScreen.HOME -> HomeScreen(
                                 config = config,
                                 strings = strings,
                                 a11yEnabled = a11yEnabled,
-                                overlayEnabled = overlayEnabled,
                                 batteryIgnored = batteryIgnored,
+                                shizukuStatus = shizukuStatus,
                                 onToggleMaster = { on ->
                                     app.repository.update { it.copy(masterEnabled = on, paused = false) }
                                     KeepAliveService.sync(context, app.repository.config.value)
@@ -161,14 +172,42 @@ class MainActivity : ComponentActivity() {
                                     app.repository.update { it.copy(paused = !it.paused) }
                                     KeepAliveService.sync(context, app.repository.config.value)
                                 },
-                                onOpenAccessibility = { HyperOsHelper.openAccessibilitySettings(context) },
-                                onOpenHyperOsGuide = { currentTab = MainTab.SYSTEM },
+                                onEnterBankMode = {
+                                    val svc = EdgeFlowAccessibilityService.instance
+                                    if (svc != null) {
+                                        svc.enterBankMode(null)
+                                        Toast.makeText(
+                                            context,
+                                            if (strings.isVi) "Đã tắt Trợ năng thật — vào VNeID/MB Bank ngay!" else "Accessibility disabled for safe Bank/VNeID login!",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        HyperOsHelper.openAccessibilitySettings(context)
+                                    }
+                                },
+                                onRestoreAccessibility = {
+                                    if (!ShizukuHelper.enableEdgeFlowAccessibility(context)) {
+                                        HyperOsHelper.openAccessibilitySettings(context)
+                                    }
+                                },
+                                onToggleHandleSide = { side: EdgeSide, enabled: Boolean ->
+                                    app.repository.update { cfg ->
+                                        cfg.copy(handles = cfg.handles.map { h ->
+                                            if (h.side == side && h.slot == com.edgeflow.oho.core.model.HandleSlot.MAIN) {
+                                                h.copy(enabled = enabled)
+                                            } else h
+                                        })
+                                    }
+                                },
                                 onSelectHandle = { handle ->
                                     selectedHandleId = handle.id
-                                    currentTab = MainTab.HANDLES
-                                }
+                                    screen = AppScreen.HANDLES
+                                },
+                                onOpenTools = { screen = AppScreen.TOOLS },
+                                onOpenStyle = { screen = AppScreen.STYLE },
+                                onOpenSystem = { screen = AppScreen.SYSTEM }
                             )
-                            MainTab.HANDLES -> HandleEditorScreen(
+                            AppScreen.HANDLES -> HandleEditorScreen(
                                 config = config,
                                 strings = strings,
                                 appCatalog = app.appCatalog,
@@ -176,18 +215,18 @@ class MainActivity : ComponentActivity() {
                                 onSelectHandleId = { selectedHandleId = it },
                                 onUpdateConfig = { app.repository.update(it) }
                             )
-                            MainTab.TOOLS -> ToolsConfigScreen(
+                            AppScreen.TOOLS -> ToolsConfigScreen(
                                 config = config,
                                 strings = strings,
                                 appCatalog = app.appCatalog,
                                 onUpdateConfig = { app.repository.update(it) }
                             )
-                            MainTab.STYLE -> StyleFeedbackScreen(
+                            AppScreen.STYLE -> StyleFeedbackScreen(
                                 config = config,
                                 strings = strings,
                                 onUpdateConfig = { app.repository.update(it) }
                             )
-                            MainTab.SYSTEM -> SystemAndHyperOsScreen(
+                            AppScreen.SYSTEM -> SystemAndHyperOsScreen(
                                 config = config,
                                 strings = strings,
                                 appCatalog = app.appCatalog,
@@ -198,13 +237,15 @@ class MainActivity : ComponentActivity() {
                                 writeSettingsOk = writeSettingsOk,
                                 dndOk = dndOk,
                                 notifOk = notifOk,
+                                shizukuStatus = shizukuStatus,
+                                onRequestShizuku = { ShizukuHelper.requestPermission() },
                                 onRequestNotifPermission = {
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                         notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                     }
                                 },
                                 onUpdateConfig = { app.repository.update(it) },
-                                onExportJson = { exportLauncher.launch("edgeflow-oho-backup.json") },
+                                onExportJson = { exportLauncher.launch("edgeflow-oho-backup-v2.json") },
                                 onImportJson = { importLauncher.launch(arrayOf("application/json", "text/*")) },
                                 onResetDefaults = {
                                     app.repository.resetToDefaults()

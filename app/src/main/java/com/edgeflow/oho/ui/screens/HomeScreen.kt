@@ -1,5 +1,6 @@
 package com.edgeflow.oho.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,32 +11,49 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.edgeflow.oho.core.compat.HyperOsHelper
+import com.edgeflow.oho.core.compat.ShizukuStatus
 import com.edgeflow.oho.core.model.ActionType
 import com.edgeflow.oho.core.model.EdgeFlowConfig
+import com.edgeflow.oho.core.model.EdgeSide
 import com.edgeflow.oho.core.model.HandleConfig
+import com.edgeflow.oho.core.model.HandleSlot
 import com.edgeflow.oho.service.EdgeFlowAccessibilityService
 import com.edgeflow.oho.ui.components.PhoneHandlePreview
 import com.edgeflow.oho.ui.components.SectionCard
 import com.edgeflow.oho.ui.i18n.AppStrings
 
+/**
+ * Samsung Good Lock One Hand Operation+ inspired main screen:
+ * Master Switch -> Live Handle Preview -> Left / Right Handle cards -> Grouped settings rows.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     config: EdgeFlowConfig,
     strings: AppStrings,
     a11yEnabled: Boolean,
-    overlayEnabled: Boolean,
     batteryIgnored: Boolean,
+    shizukuStatus: ShizukuStatus,
     onToggleMaster: (Boolean) -> Unit,
     onTogglePause: () -> Unit,
-    onOpenAccessibility: () -> Unit,
-    onOpenHyperOsGuide: () -> Unit,
-    onSelectHandle: (HandleConfig) -> Unit
+    onEnterBankMode: () -> Unit,
+    onRestoreAccessibility: () -> Unit,
+    onToggleHandleSide: (EdgeSide, Boolean) -> Unit,
+    onSelectHandle: (HandleConfig) -> Unit,
+    onOpenTools: () -> Unit,
+    onOpenStyle: () -> Unit,
+    onOpenSystem: () -> Unit
 ) {
+    val leftMain = config.handles.firstOrNull { it.side == EdgeSide.LEFT && it.slot == HandleSlot.MAIN }
+    val rightMain = config.handles.firstOrNull { it.side == EdgeSide.RIGHT && it.slot == HandleSlot.MAIN }
+    val isActive = config.masterEnabled && !config.paused && a11yEnabled
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -43,8 +61,7 @@ fun HomeScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Hero Header Card
-        val isActive = config.masterEnabled && !config.paused && a11yEnabled
+        // Master Switch Card
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(26.dp),
@@ -52,10 +69,7 @@ fun HomeScreen(
             else MaterialTheme.colorScheme.surfaceVariant
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             strings.appName,
@@ -63,12 +77,11 @@ fun HomeScreen(
                             color = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer
                             else MaterialTheme.colorScheme.onSurface
                         )
-                        Spacer(Modifier.height(2.dp))
                         val statusText = when {
-                            !a11yEnabled -> strings.a11yMissing
+                            !a11yEnabled -> if (strings.isVi) "Đang tắt Trợ năng (An toàn Ngân hàng)" else "Accessibility Off (Bank Safe)"
                             !config.masterEnabled -> strings.masterOff
                             config.paused -> strings.pausedLabel
-                            else -> strings.activeReady
+                            else -> if (shizukuStatus.ready) "v2.0 · 120Hz · Shizuku OK" else "v2.0 · 120Hz Ready"
                         }
                         Text(
                             statusText,
@@ -77,15 +90,12 @@ fun HomeScreen(
                             else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(
-                        checked = config.masterEnabled,
-                        onCheckedChange = onToggleMaster
-                    )
+                    Switch(checked = config.masterEnabled, onCheckedChange = onToggleMaster)
                 }
 
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (config.masterEnabled && a11yEnabled) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (a11yEnabled) {
                         FilledTonalButton(onClick = onTogglePause) {
                             Icon(
                                 if (config.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
@@ -95,29 +105,29 @@ fun HomeScreen(
                             Spacer(Modifier.width(6.dp))
                             Text(if (config.paused) strings.resumeBtn else strings.pauseBtn)
                         }
-                    } else if (!a11yEnabled) {
-                        Button(onClick = onOpenAccessibility) {
+                        OutlinedButton(onClick = onEnterBankMode) {
+                            Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (strings.isVi) "VNeID / Bank" else "Bank Mode")
+                        }
+                    } else {
+                        Button(onClick = onRestoreAccessibility) {
                             Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(strings.grant)
+                            Text(if (strings.isVi) "Bật Trợ năng" else "Enable Accessibility")
                         }
-                    }
-                    OutlinedButton(onClick = onOpenHyperOsGuide) {
-                        Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (strings.isVi) "Tối ưu" else "Health")
                     }
                 }
             }
         }
 
-        // HyperOS / Permission warning card
-        if (HyperOsHelper.isXiaomiFamily || !a11yEnabled || !batteryIgnored) {
+        // Alert Banner if HyperOS battery or Accessibility needs attention
+        if (!a11yEnabled || !batteryIgnored || (HyperOsHelper.isXiaomiFamily && !shizukuStatus.ready)) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = if (!a11yEnabled || !batteryIgnored) Color(0xFF3A2B12) else MaterialTheme.colorScheme.surfaceVariant,
-                onClick = onOpenHyperOsGuide
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                onClick = onOpenSystem
             ) {
                 Row(
                     modifier = Modifier.padding(14.dp),
@@ -126,42 +136,26 @@ fun HomeScreen(
                     Icon(
                         if (!a11yEnabled || !batteryIgnored) Icons.Rounded.WarningAmber else Icons.Rounded.VerifiedUser,
                         contentDescription = null,
-                        tint = if (!a11yEnabled || !batteryIgnored) Color(0xFFFBBF24) else Color(0xFF4ADE80),
-                        modifier = Modifier.size(26.dp)
+                        tint = if (!a11yEnabled || !batteryIgnored) Color(0xFFFBBF24) else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
                     )
                     Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            strings.openHyperOsGuide,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (!a11yEnabled || !batteryIgnored) Color(0xFFFFE082) else MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            strings.hyperOsAlertDesc,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (!a11yEnabled || !batteryIgnored) Color(0xFFFFE082).copy(0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        when {
+                            !a11yEnabled -> if (strings.isVi) "Chạm để bật lại Trợ năng hoặc kết nối Shizuku." else "Tap to re-enable Accessibility or connect Shizuku."
+                            !batteryIgnored -> strings.batteryMissing
+                            else -> if (strings.isVi) "Kết nối Shizuku để bật/tắt trực tiếp Wi-Fi, 4G/5G & Bluetooth." else "Connect Shizuku for direct Wi-Fi, 4G/5G & Bluetooth toggles."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
                     Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
 
-        // Service Status Chips
-        SectionCard(title = strings.serviceStatusTitle) {
-            StatusRow(ok = a11yEnabled, text = if (a11yEnabled) strings.a11yGranted else strings.a11yMissing)
-            StatusRow(ok = overlayEnabled, text = if (overlayEnabled) strings.overlayGranted else strings.overlayMissing)
-            StatusRow(ok = batteryIgnored, text = if (batteryIgnored) strings.batteryGranted else strings.batteryMissing)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                HyperOsHelper.deviceSummary,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        // Live interactive handle preview
-        SectionCard(title = strings.livePreview) {
+        // Live visual preview of handles
+        SectionCard {
             PhoneHandlePreview(
                 handles = config.handles,
                 onSelectHandle = onSelectHandle
@@ -173,22 +167,68 @@ fun HomeScreen(
             )
         }
 
-        // Quick live test launcher for overlays
+        // Samsung OHO+ Core 2 Handle Cards (Left / Right)
+        SectionCard(title = if (strings.isVi) "Tay nắm cử chỉ" else "Gesture Handles") {
+            if (leftMain != null) {
+                HandleEntryRow(
+                    title = strings.sideLeft,
+                    subtitle = strings.bindingDisplayName(leftMain.bindingFor(com.edgeflow.oho.core.model.GestureSlot.SHORT_STRAIGHT)) { it },
+                    enabled = leftMain.enabled,
+                    onToggle = { onToggleHandleSide(EdgeSide.LEFT, it) },
+                    onClick = { onSelectHandle(leftMain) }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            }
+            if (rightMain != null) {
+                HandleEntryRow(
+                    title = strings.sideRight,
+                    subtitle = strings.bindingDisplayName(rightMain.bindingFor(com.edgeflow.oho.core.model.GestureSlot.SHORT_STRAIGHT)) { it },
+                    enabled = rightMain.enabled,
+                    onToggle = { onToggleHandleSide(EdgeSide.RIGHT, it) },
+                    onClick = { onSelectHandle(rightMain) }
+                )
+            }
+        }
+
+        // Grouped Samsung-style settings navigation
+        SectionCard(title = if (strings.isVi) "Tùy chỉnh" else "Configuration") {
+            NavRow(
+                icon = Icons.Rounded.Palette,
+                title = if (strings.isVi) "Cài đặt cử chỉ & Hiệu ứng" else "Gesture Settings & Style",
+                subtitle = if (strings.isVi) "Khoảng cách vuốt, góc chéo, rung, hiệu ứng 120Hz" else "Swipe distance, angles, haptics, 120Hz animation",
+                onClick = onOpenStyle
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+            NavRow(
+                icon = Icons.Rounded.Widgets,
+                title = if (strings.isVi) "Công cụ nổi (Quick Tools v2)" else "Power Tools (Quick Tools v2)",
+                subtitle = if (strings.isVi) "Quick Tools kiểu Samsung, Launcher, Touchpad, Pie Menu" else "Samsung-style Quick Tools, Launcher, Touchpad, Pie",
+                onClick = onOpenTools
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+            NavRow(
+                icon = Icons.Rounded.Settings,
+                title = if (strings.isVi) "Nâng cao, Shizuku & VNeID / Bank" else "Advanced, Shizuku & Bank Mode",
+                subtitle = if (strings.isVi) "Bật/tắt Wi-Fi/4G trực tiếp, app ngân hàng, HyperOS, Sao lưu" else "Direct Wi-Fi/4G toggles, bank apps, HyperOS, Backup",
+                onClick = onOpenSystem
+            )
+        }
+
+        // Quick live preview chips when service is active
         if (EdgeFlowAccessibilityService.isRunning) {
             SectionCard(title = strings.quickTestActions) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val previews = listOf(
+                    for ((act, label) in listOf(
                         ActionType.QUICK_TOOLS to "Quick Tools",
-                        ActionType.QUICK_LAUNCHER to "Quick Launcher",
-                        ActionType.TASK_SWITCHER to "Task Switcher",
+                        ActionType.QUICK_LAUNCHER to "Launcher",
+                        ActionType.TASK_SWITCHER to "Tasks",
                         ActionType.VIRTUAL_TOUCHPAD to "Touchpad",
-                        ActionType.FLOATING_NAV to "Floating Nav",
+                        ActionType.FLOATING_NAV to "Float Nav",
                         ActionType.PIE_MENU to "Pie Menu"
-                    )
-                    for ((act, label) in previews) {
+                    )) {
                         AssistChip(
                             onClick = { EdgeFlowAccessibilityService.instance?.triggerToolForPreview(act) },
                             label = { Text(label) },
@@ -202,22 +242,52 @@ fun HomeScreen(
 }
 
 @Composable
-private fun StatusRow(ok: Boolean, text: String) {
+private fun HandleEntryRow(
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onClick: () -> Unit
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-            contentDescription = null,
-            tint = if (ok) Color(0xFF4ADE80) else Color(0xFFFBBF24),
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (ok) FontWeight.Normal else FontWeight.Medium
-        )
+        Icon(Icons.Rounded.Swipe, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = enabled, onCheckedChange = onToggle)
+    }
+}
+
+@Composable
+private fun NavRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

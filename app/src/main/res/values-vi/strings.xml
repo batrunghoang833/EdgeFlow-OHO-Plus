@@ -6,6 +6,10 @@
     <string name="tile_label">EdgeFlow OHO+</string>
     <string name="tile_active">Đang bật</string>
     <string name="tile_paused">Tạm dừng</string>
+    <string name="tile_bank_off">Đã tắt (Ngân hàng)</string>
+    <string name="notif_bank_title">Đang ở Chế độ Ngân hàng / VNeID</string>
+    <string name="notif_bank_text">Đã tắt Trợ năng thật. Chạm để bật lại cử chỉ khi xong.</string>
+    <string name="notif_bank_restore">Bật lại</string>
     <string name="notif_channel_name">Dịch vụ EdgeFlow</string>
     <string name="notif_channel_desc">Thông báo nhẹ giúp giữ dịch vụ ổn định trên HyperOS và tạm dừng/bật nhanh.</string>
     <string name="notif_title_active">EdgeFlow OHO+ đang hoạt động</string>

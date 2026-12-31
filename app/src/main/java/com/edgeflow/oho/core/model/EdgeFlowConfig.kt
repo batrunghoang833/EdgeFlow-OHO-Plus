@@ -69,6 +69,7 @@ enum class ActionType(
     ASSISTANT(ActionCategory.SYSTEM, false),
     WEB_SEARCH(ActionCategory.SYSTEM, false),
     TOGGLE_PAUSE(ActionCategory.SYSTEM, true),
+    BANK_MODE(ActionCategory.SYSTEM, true),
 
     // Media & Volume
     VOLUME_PANEL(ActionCategory.MEDIA, true),
@@ -137,6 +138,7 @@ enum class QuickToolItem {
     WIFI_PANEL,
     BLUETOOTH_PANEL,
     MOBILE_DATA_PANEL,
+    NFC_PANEL,
     FLASHLIGHT,
     AUTO_ROTATE,
     DND,
@@ -152,7 +154,8 @@ enum class QuickToolItem {
     QUICK_LAUNCHER,
     FLOATING_NAV,
     PIE_MENU,
-    PAUSE_HANDLES
+    PAUSE_HANDLES,
+    BANK_MODE
 }
 
 data class TouchpadConfig(
@@ -214,6 +217,7 @@ data class EdgeFlowConfig(
     val landscapeMode: LandscapeMode = LandscapeMode.ACTIVE_SEPARATE,
     val lockScreenMode: LockScreenMode = LockScreenMode.SAFE_ONLY,
     val excludedPackages: Set<String> = emptySet(),
+    val bankPackages: Set<String> = defaultBankPackages(),
     val dimExcludedInsteadOfHide: Boolean = false,
     // Reliability & Preferences
     val keepAliveServiceEnabled: Boolean = true,
@@ -233,7 +237,20 @@ data class EdgeFlowConfig(
     fun handleById(id: String): HandleConfig? = handles.find { it.id == id }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
+
+        fun defaultBankPackages(): Set<String> = setOf(
+            "com.vnid",
+            "com.mbmobile",
+            "com.VCB",
+            "vn.com.techcombank.bb.app",
+            "com.vnpay.bidv",
+            "com.vietinbank.ipay",
+            "com.vnpay.Agribank3g",
+            "com.mservice.momotransfer",
+            "com.tpb.mb.gprsandroid",
+            "com.acb.acbmobile"
+        )
 
         fun defaultHandles(): List<HandleConfig> {
             val defaultBindings = mapOf(
@@ -346,16 +363,16 @@ data class EdgeFlowConfig(
 
         fun defaultQuickTools(): List<QuickToolItem> = listOf(
             QuickToolItem.WIFI_PANEL,
-            QuickToolItem.BLUETOOTH_PANEL,
-            QuickToolItem.FLASHLIGHT,
-            QuickToolItem.AUTO_ROTATE,
-            QuickToolItem.DND,
+            QuickToolItem.MOBILE_DATA_PANEL,
             QuickToolItem.SOUND_MODE,
+            QuickToolItem.BLUETOOTH_PANEL,
+            QuickToolItem.AUTO_ROTATE,
+            QuickToolItem.FLASHLIGHT,
             QuickToolItem.SCREENSHOT,
+            QuickToolItem.BANK_MODE,
             QuickToolItem.LOCK_SCREEN,
-            QuickToolItem.SPLIT_SCREEN,
-            QuickToolItem.NOTIFICATIONS,
-            QuickToolItem.QUICK_SETTINGS,
+            QuickToolItem.NFC_PANEL,
+            QuickToolItem.POWER_MENU,
             QuickToolItem.VIRTUAL_TOUCHPAD
         )
 

@@ -43,6 +43,7 @@ object ConfigSerializer {
         root.put("landscapeMode", config.landscapeMode.name)
         root.put("lockScreenMode", config.lockScreenMode.name)
         root.put("excludedPackages", JSONArray(config.excludedPackages.toList()))
+        root.put("bankPackages", JSONArray(config.bankPackages.toList()))
         root.put("dimExcludedInsteadOfHide", config.dimExcludedInsteadOfHide)
 
         // Reliability & Prefs
@@ -121,6 +122,18 @@ object ConfigSerializer {
                     if (pkg.isNotBlank()) excluded.add(pkg)
                 }
             }
+
+            val bankPkgs = if (root.has("bankPackages")) {
+                val set = mutableSetOf<String>()
+                val bArr = root.optJSONArray("bankPackages")
+                if (bArr != null) {
+                    for (i in 0 until bArr.length()) {
+                        val pkg = bArr.optString(i, "")
+                        if (pkg.isNotBlank()) set.add(pkg)
+                    }
+                }
+                set
+            } else defaults.bankPackages
 
             val qtItems = mutableListOf<QuickToolItem>()
             val qtArr = root.optJSONArray("quickToolItems")
@@ -227,6 +240,7 @@ object ConfigSerializer {
                 landscapeMode = enumOrDefault(root.optString("landscapeMode"), defaults.landscapeMode),
                 lockScreenMode = enumOrDefault(root.optString("lockScreenMode"), defaults.lockScreenMode),
                 excludedPackages = excluded,
+                bankPackages = bankPkgs,
                 dimExcludedInsteadOfHide = root.optBoolean("dimExcludedInsteadOfHide", defaults.dimExcludedInsteadOfHide),
                 keepAliveServiceEnabled = root.optBoolean("keepAliveServiceEnabled", defaults.keepAliveServiceEnabled),
                 showDebugLogs = root.optBoolean("showDebugLogs", defaults.showDebugLogs),

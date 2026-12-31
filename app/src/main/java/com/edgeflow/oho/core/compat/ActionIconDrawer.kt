@@ -218,6 +218,22 @@ object ActionIconDrawer {
                 canvas.drawLine(cx - s * 0.26f, cy - s * 0.56f, cx - s * 0.26f, cy + s * 0.56f, strokePaint)
                 canvas.drawLine(cx + s * 0.26f, cy - s * 0.56f, cx + s * 0.26f, cy + s * 0.56f, strokePaint)
             }
+            ActionType.BANK_MODE -> {
+                path.moveTo(cx, cy - s * 0.72f)
+                path.lineTo(cx + s * 0.58f, cy - s * 0.44f)
+                path.lineTo(cx + s * 0.58f, cy + s * 0.05f)
+                path.cubicTo(cx + s * 0.58f, cy + s * 0.45f, cx + s * 0.28f, cy + s * 0.68f, cx, cy + s * 0.78f)
+                path.cubicTo(cx - s * 0.28f, cy + s * 0.68f, cx - s * 0.58f, cy + s * 0.45f, cx - s * 0.58f, cy + s * 0.05f)
+                path.lineTo(cx - s * 0.58f, cy - s * 0.44f)
+                path.close()
+                canvas.drawPath(path, strokePaint)
+                // Inner checkmark
+                path.reset()
+                path.moveTo(cx - s * 0.22f, cy + s * 0.04f)
+                path.lineTo(cx - s * 0.04f, cy + s * 0.24f)
+                path.lineTo(cx + s * 0.26f, cy - s * 0.16f)
+                canvas.drawPath(path, strokePaint)
+            }
             ActionType.ASSISTANT, ActionType.WEB_SEARCH -> {
                 canvas.drawCircle(cx - s * 0.12f, cy - s * 0.12f, s * 0.45f, strokePaint)
                 canvas.drawLine(cx + s * 0.2f, cy + s * 0.2f, cx + s * 0.62f, cy + s * 0.62f, strokePaint)

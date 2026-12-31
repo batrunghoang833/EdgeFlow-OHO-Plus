@@ -28,6 +28,7 @@ import com.edgeflow.oho.EdgeFlowApp
 import com.edgeflow.oho.core.compat.HyperOsHelper
 import com.edgeflow.oho.core.compat.PermissionChecker
 import com.edgeflow.oho.core.compat.ScreenMetricsHelper
+import com.edgeflow.oho.core.compat.ShizukuHelper
 import com.edgeflow.oho.core.gesture.ContextRuleEvaluator
 import com.edgeflow.oho.core.gesture.ContextSnapshot
 import com.edgeflow.oho.core.model.ActionType
@@ -36,6 +37,7 @@ import com.edgeflow.oho.core.model.EdgeSide
 import com.edgeflow.oho.core.model.GestureBinding
 import com.edgeflow.oho.core.model.GestureSlot
 import com.edgeflow.oho.core.model.HandleConfig
+import com.edgeflow.oho.core.model.KeyboardMode
 import com.edgeflow.oho.core.model.QuickToolItem
 import com.edgeflow.oho.service.overlay.FloatingNavOverlay
 import com.edgeflow.oho.service.overlay.HandleGestureListener
@@ -123,7 +125,11 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
             app.repository.config.collectLatest { cfg ->
                 val prevKeepAlive = currentConfig.keepAliveServiceEnabled
                 val prevPaused = currentConfig.paused
+                val prevKb = currentConfig.keyboardMode
                 currentConfig = cfg
+                if (prevKb != cfg.keyboardMode) {
+                    applyOptimalEventMask(cfg)
+                }
                 handleManager.apply(cfg, currentContext)
                 if (prevKeepAlive != cfg.keepAliveServiceEnabled || prevPaused != cfg.paused) {
                     KeepAliveService.sync(this@EdgeFlowAccessibilityService, cfg)
@@ -131,6 +137,23 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
                 }
             }
         }
+        applyOptimalEventMask(currentConfig)
+    }
+
+    private fun applyOptimalEventMask(cfg: EdgeFlowConfig) {
+        try {
+            val info = serviceInfo ?: return
+            val wantWindows = cfg.keyboardMode != KeyboardMode.KEEP
+            val mask = if (wantWindows) {
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED
+            } else {
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            }
+            if (info.eventTypes != mask) {
+                info.eventTypes = mask
+                serviceInfo = info
+            }
+        } catch (_: Throwable) { }
     }
 
     private fun initTorch() {
@@ -152,10 +175,16 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
             context = this,
             wm = wm,
             isTorchOn = { torchEnabled },
-            onToolAction = { item -> handleQuickToolItem(item) },
+            onToolAction = { item, longPress -> handleQuickToolItem(item, longPress) },
             onMediaAction = { act -> executeAction(GestureBinding(act), EdgeSide.RIGHT) }
         )
-        quickLauncherOverlay = QuickLauncherOverlay(this, wm, app.appCatalog, serviceScope)
+        quickLauncherOverlay = QuickLauncherOverlay(
+            context = this,
+            wm = wm,
+            appCatalog = app.appCatalog,
+            scope = serviceScope,
+            onLaunchBankApp = { pkg -> enterBankMode(pkg) }
+        )
         taskSwitcherOverlay = TaskSwitcherOverlay(
             context = this,
             wm = wm,
@@ -404,6 +433,7 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
             ActionType.TOGGLE_PAUSE -> {
                 app.repository.update { it.copy(paused = !it.paused) }
             }
+            ActionType.BANK_MODE -> enterBankMode(null)
 
             ActionType.VOLUME_PANEL -> adjustVolume(AudioManager.ADJUST_SAME, true)
             ActionType.VOLUME_UP -> adjustVolume(AudioManager.ADJUST_RAISE, true)
@@ -439,7 +469,11 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
 
             ActionType.LAUNCH_APP -> {
                 if (binding.appPackage.isNotBlank()) {
-                    app.appCatalog.launchApp(binding.appPackage)
+                    if (binding.appPackage in currentConfig.bankPackages) {
+                        enterBankMode(binding.appPackage)
+                    } else {
+                        app.appCatalog.launchApp(binding.appPackage)
+                    }
                 }
             }
             ActionType.OPEN_URL -> {
@@ -459,29 +493,55 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
         if (except != ActionType.PULL_SCREEN_DOWN) reachabilityOverlay.dismiss()
     }
 
-    private fun handleQuickToolItem(item: QuickToolItem) {
+    /**
+     * Bank / VNeID Safe Mode: officially calls AccessibilityService.disableSelf() so apps
+     * checking active Accessibility services allow login normally without bypassing security.
+     * Posts a 1-tap restore notification (auto re-enables immediately via Shizuku if ready).
+     */
+    fun enterBankMode(launchPackage: String?) {
+        app.repository.log("BankMode", "Entering bank mode (launch=$launchPackage)")
+        dismissModals(null)
+        if (::handleManager.isInitialized) handleManager.releaseAll()
+        KeepAliveService.showBankModeRestoreNotification(this)
+        if (!launchPackage.isNullOrBlank()) {
+            mainHandler.postDelayed({ app.appCatalog.launchApp(launchPackage) }, 140L)
+        }
+        disableSelf()
+    }
+
+    private fun handleQuickToolItem(item: QuickToolItem, longPress: Boolean) {
         when (item) {
             QuickToolItem.WIFI_PANEL -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    HyperOsHelper.tryStart(this, Intent(Settings.Panel.ACTION_WIFI))
-                } else {
+                if (!longPress && ShizukuHelper.toggleWifi(this)) return
+                if (longPress || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                     HyperOsHelper.tryStart(this, Intent(Settings.ACTION_WIFI_SETTINGS))
+                } else {
+                    HyperOsHelper.tryStart(this, Intent(Settings.Panel.ACTION_WIFI))
                 }
             }
             QuickToolItem.BLUETOOTH_PANEL -> {
+                if (!longPress && ShizukuHelper.toggleBluetooth(this)) return
                 HyperOsHelper.tryStart(this, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
             }
             QuickToolItem.MOBILE_DATA_PANEL -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    HyperOsHelper.tryStart(this, Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
-                } else {
+                if (!longPress && ShizukuHelper.toggleMobileData(this)) return
+                if (longPress || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                     HyperOsHelper.tryStart(this, Intent(Settings.ACTION_DATA_ROAMING_SETTINGS))
+                } else {
+                    HyperOsHelper.tryStart(this, Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
                 }
+            }
+            QuickToolItem.NFC_PANEL -> {
+                if (!longPress && ShizukuHelper.toggleNfc(this)) return
+                HyperOsHelper.openNfcSettings(this)
             }
             QuickToolItem.FLASHLIGHT -> toggleFlashlight()
             QuickToolItem.AUTO_ROTATE -> toggleAutoRotate()
             QuickToolItem.DND -> toggleDnd()
-            QuickToolItem.SOUND_MODE -> cycleRingerMode()
+            QuickToolItem.SOUND_MODE -> {
+                if (longPress) HyperOsHelper.tryStart(this, Intent(Settings.ACTION_SOUND_SETTINGS))
+                else cycleRingerMode()
+            }
             QuickToolItem.SCREENSHOT -> executeAction(GestureBinding(ActionType.SCREENSHOT), EdgeSide.RIGHT)
             QuickToolItem.LOCK_SCREEN -> executeAction(GestureBinding(ActionType.LOCK_SCREEN), EdgeSide.RIGHT)
             QuickToolItem.SPLIT_SCREEN -> executeAction(GestureBinding(ActionType.SPLIT_SCREEN), EdgeSide.RIGHT)
@@ -496,6 +556,7 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
             QuickToolItem.FLOATING_NAV -> floatingNavOverlay.toggle(currentConfig)
             QuickToolItem.PIE_MENU -> radialPieOverlay.show(currentConfig, EdgeSide.RIGHT, lastAnchorY)
             QuickToolItem.PAUSE_HANDLES -> app.repository.update { it.copy(paused = !it.paused) }
+            QuickToolItem.BANK_MODE -> enterBankMode(null)
         }
     }
 

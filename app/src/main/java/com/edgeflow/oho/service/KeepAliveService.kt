@@ -43,6 +43,43 @@ class KeepAliveService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 4107
+        const val BANK_NOTIFICATION_ID = 4108
+
+        fun showBankModeRestoreNotification(context: Context) {
+            if (!PermissionChecker.hasNotificationPermission(context)) return
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager ?: return
+            val noti = NotificationCompat.Builder(context, EdgeFlowApp.CHANNEL_KEEP_ALIVE)
+                .setSmallIcon(R.drawable.ic_tile_edgeflow)
+                .setContentTitle(context.getString(R.string.notif_bank_title))
+                .setContentText(context.getString(R.string.notif_bank_text))
+                .setAutoCancel(true)
+                .setSilent(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setContentIntent(
+                    PendingIntent.getBroadcast(
+                        context,
+                        20,
+                        Intent(context, KeepAliveActionReceiver::class.java).apply {
+                            action = KeepAliveActionReceiver.ACTION_RESTORE_ACCESSIBILITY
+                        },
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                )
+                .addAction(
+                    0,
+                    context.getString(R.string.notif_bank_restore),
+                    PendingIntent.getBroadcast(
+                        context,
+                        21,
+                        Intent(context, KeepAliveActionReceiver::class.java).apply {
+                            action = KeepAliveActionReceiver.ACTION_RESTORE_ACCESSIBILITY
+                        },
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                )
+                .build()
+            nm.notify(BANK_NOTIFICATION_ID, noti)
+        }
 
         fun sync(context: Context, config: EdgeFlowConfig) {
             val shouldRun = config.masterEnabled &&

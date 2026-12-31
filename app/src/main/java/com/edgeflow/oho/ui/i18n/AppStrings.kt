@@ -204,6 +204,7 @@ data class AppStrings(
         ActionType.ASSISTANT -> if (isVi) "Trợ lý ảo" else "Voice assistant"
         ActionType.WEB_SEARCH -> if (isVi) "Tìm kiếm nhanh" else "Web search"
         ActionType.TOGGLE_PAUSE -> if (isVi) "Tạm dừng EdgeFlow" else "Pause / Resume"
+        ActionType.BANK_MODE -> if (isVi) "Chế độ Ngân hàng / VNeID" else "Bank / VNeID Mode"
         ActionType.VOLUME_PANEL -> if (isVi) "Bảng âm lượng" else "Volume panel"
         ActionType.VOLUME_UP -> if (isVi) "Tăng âm lượng" else "Volume up"
         ActionType.VOLUME_DOWN -> if (isVi) "Giảm âm lượng" else "Volume down"
@@ -257,7 +258,8 @@ data class AppStrings(
     fun quickToolLabel(item: QuickToolItem): String = when (item) {
         QuickToolItem.WIFI_PANEL -> "Wi-Fi"
         QuickToolItem.BLUETOOTH_PANEL -> "Bluetooth"
-        QuickToolItem.MOBILE_DATA_PANEL -> if (isVi) "Dữ liệu 5G" else "Mobile Data"
+        QuickToolItem.MOBILE_DATA_PANEL -> if (isVi) "Dữ liệu 4G/5G" else "Mobile Data"
+        QuickToolItem.NFC_PANEL -> "NFC"
         QuickToolItem.FLASHLIGHT -> if (isVi) "Đèn pin" else "Flashlight"
         QuickToolItem.AUTO_ROTATE -> if (isVi) "Xoay MH" else "Rotate"
         QuickToolItem.DND -> "DND"
@@ -274,6 +276,7 @@ data class AppStrings(
         QuickToolItem.FLOATING_NAV -> "Float Nav"
         QuickToolItem.PIE_MENU -> "Pie Menu"
         QuickToolItem.PAUSE_HANDLES -> if (isVi) "Tạm dừng" else "Pause"
+        QuickToolItem.BANK_MODE -> if (isVi) "Ngân hàng" else "Bank Mode"
     }
 
     fun bindingDisplayName(binding: GestureBinding, appNameLookup: (String) -> String): String {

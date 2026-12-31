@@ -36,7 +36,8 @@ class QuickLauncherOverlay(
     private val context: Context,
     private val wm: WindowManager,
     private val appCatalog: AppCatalog,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val onLaunchBankApp: ((String) -> Unit)? = null
 ) {
     private val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
     private var rootView: FrameLayout? = null
@@ -216,8 +217,13 @@ class QuickLauncherOverlay(
                             setColor(Color.argb(26, 255, 255, 255))
                         }
                         setOnClickListener {
-                            appCatalog.launchApp(pkg)
-                            if (ql.closeOnLaunch) dismiss()
+                            if (pkg in config.bankPackages && onLaunchBankApp != null) {
+                                dismiss()
+                                onLaunchBankApp.invoke(pkg)
+                            } else {
+                                appCatalog.launchApp(pkg)
+                                if (ql.closeOnLaunch) dismiss()
+                            }
                         }
                     }
                     val icon = ImageView(context).apply {

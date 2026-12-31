@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.edgeflow.oho.core.compat.AppCatalog
 import com.edgeflow.oho.core.compat.HyperOsHelper
+import com.edgeflow.oho.core.compat.ShizukuHelper
+import com.edgeflow.oho.core.compat.ShizukuStatus
 import com.edgeflow.oho.core.model.*
 import com.edgeflow.oho.ui.components.MultiAppPickerDialog
 import com.edgeflow.oho.ui.components.SectionCard
@@ -40,6 +42,8 @@ fun SystemAndHyperOsScreen(
     writeSettingsOk: Boolean,
     dndOk: Boolean,
     notifOk: Boolean,
+    shizukuStatus: ShizukuStatus,
+    onRequestShizuku: () -> Unit,
     onRequestNotifPermission: () -> Unit,
     onUpdateConfig: ((EdgeFlowConfig) -> EdgeFlowConfig) -> Unit,
     onExportJson: () -> Unit,
@@ -49,7 +53,23 @@ fun SystemAndHyperOsScreen(
 ) {
     val context = LocalContext.current
     var showExcludedPicker by remember { mutableStateOf(false) }
+    var showBankPicker by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
+
+    if (showBankPicker) {
+        MultiAppPickerDialog(
+            title = if (strings.isVi) "App Ngân hàng / VNeID" else "Bank / VNeID Apps",
+            strings = strings,
+            appCatalog = appCatalog,
+            initialSelected = config.bankPackages.toList(),
+            showGameFilter = false,
+            onDismiss = { showBankPicker = false },
+            onSave = { pkgs ->
+                onUpdateConfig { it.copy(bankPackages = pkgs.toSet()) }
+                showBankPicker = false
+            }
+        )
+    }
 
     if (showExcludedPicker) {
         MultiAppPickerDialog(
@@ -95,6 +115,49 @@ fun SystemAndHyperOsScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Shizuku & Bank / VNeID Safe Mode Card (New in v2.0)
+        SectionCard(title = if (strings.isVi) "Shizuku & Chế độ Ngân hàng / VNeID (v2)" else "Shizuku & Bank / VNeID Mode (v2)") {
+            CheckActionItem(
+                title = if (strings.isVi) "Shizuku (bật/tắt Wi-Fi, 4G/5G, BT, NFC trực tiếp)" else "Shizuku (direct Wi-Fi/4G/BT/NFC toggles)",
+                subtitle = when {
+                    shizukuStatus.ready -> if (strings.isVi) "Đã kết nối! Nút trên Quick Tools sẽ bật/tắt trực tiếp." else "Connected! Quick Tools toggles directly."
+                    shizukuStatus.running -> if (strings.isVi) "Shizuku đang chạy — bấm Cấp quyền để kích hoạt." else "Shizuku running — tap Grant to authorize."
+                    shizukuStatus.installed -> if (strings.isVi) "Đã cài Shizuku — mở app Shizuku bật qua Gỡ lỗi không dây." else "Installed — open Shizuku & start via Wireless Debugging."
+                    else -> if (strings.isVi) "Tùy chọn: cài Shizuku (không cần Root) để bật/tắt trực tiếp và tự bật lại sau khi thoát VNeID/MB Bank." else "Optional: install Shizuku (no root) for direct toggles & 1-tap restore after Bank Mode."
+                },
+                granted = shizukuStatus.ready,
+                actionLabel = if (shizukuStatus.running) strings.grant else strings.openSettings,
+                onClick = {
+                    if (shizukuStatus.running && !shizukuStatus.permissionGranted) {
+                        onRequestShizuku()
+                    } else {
+                        ShizukuHelper.refresh()
+                        HyperOsHelper.openShizukuApp(context)
+                    }
+                }
+            )
+            OutlinedButton(
+                onClick = { showBankPicker = true },
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+            ) {
+                Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (strings.isVi) "App Ngân hàng / VNeID tự tắt Trợ năng (${config.bankPackages.size})"
+                    else "Bank / VNeID auto-disable list (${config.bankPackages.size})"
+                )
+            }
+            Text(
+                if (strings.isVi)
+                    "Khi mở app trong danh sách từ Quick Launcher (hoặc bấm nút Khiên trên Quick Tools), EdgeFlow gọi disableSelf() tắt thật Trợ năng để vào VNeID/MB Bank an toàn. Dùng xong bấm ô EdgeFlow trên Control Center để bật lại 1 chạm."
+                else
+                    "Launching a listed app from Quick Launcher (or tapping the Shield button) calls disableSelf() cleanly. Tap the Control Center tile afterward to restore.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+        }
+
         // HyperOS / Redmi Turbo 4 Survival Checklist
         SectionCard(title = strings.openHyperOsGuide) {
             Text(

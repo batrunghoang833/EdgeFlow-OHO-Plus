@@ -6,6 +6,10 @@
     <string name="tile_label">EdgeFlow OHO+</string>
     <string name="tile_active">Active</string>
     <string name="tile_paused">Paused</string>
+    <string name="tile_bank_off">Off (Bank mode)</string>
+    <string name="notif_bank_title">Bank / VNeID Mode active</string>
+    <string name="notif_bank_text">Accessibility is disabled. Tap to re-enable gestures.</string>
+    <string name="notif_bank_restore">Re-enable</string>
     <string name="notif_channel_name">EdgeFlow Service</string>
     <string name="notif_channel_desc">Optional lightweight keep-alive notification with quick pause/resume control.</string>
     <string name="notif_title_active">EdgeFlow OHO+ is active</string>

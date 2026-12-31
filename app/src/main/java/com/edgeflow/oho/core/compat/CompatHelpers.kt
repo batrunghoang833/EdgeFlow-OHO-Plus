@@ -19,6 +19,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
 import android.util.DisplayMetrics
+import android.util.LruCache
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -225,6 +226,19 @@ object HyperOsHelper {
         return tryStart(context, Intent(Settings.ACTION_SETTINGS))
     }
 
+    fun openNfcSettings(context: Context): Boolean =
+        tryStart(context, Intent(Settings.ACTION_NFC_SETTINGS))
+            || tryStart(context, Intent(Settings.ACTION_WIRELESS_SETTINGS))
+
+    fun openShizukuApp(context: Context): Boolean {
+        val intent = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+        if (intent != null && tryStart(context, intent)) return true
+        return tryStart(
+            context,
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RikkaApps/Shizuku/releases"))
+        )
+    }
+
     fun tryStart(context: Context, intent: Intent): Boolean {
         return try {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -366,8 +380,8 @@ data class InstalledAppInfo(
 class AppCatalog(private val context: Context) {
     private val pm: PackageManager = context.packageManager
     @Volatile private var cachedApps: List<InstalledAppInfo>? = null
-    private val iconCache = HashMap<String, Drawable>(64)
-    private val labelCache = HashMap<String, String>(64)
+    private val iconCache = LruCache<String, Drawable>(48)
+    private val labelCache = LruCache<String, String>(96)
 
     suspend fun getLaunchableApps(forceRefresh: Boolean = false): List<InstalledAppInfo> {
         cachedApps?.takeIf { !forceRefresh }?.let { return it }
@@ -395,7 +409,7 @@ class AppCatalog(private val context: Context) {
                     false
                 }
                 map[pkg] = InstalledAppInfo(pkg, label, isGame)
-                synchronized(labelCache) { labelCache[pkg] = label }
+                labelCache.put(pkg, label)
             }
             val sorted = map.values.sortedBy { it.label.lowercase() }
             cachedApps = sorted
@@ -405,9 +419,7 @@ class AppCatalog(private val context: Context) {
 
     fun getAppLabel(packageName: String): String {
         if (packageName.isBlank()) return ""
-        synchronized(labelCache) {
-            labelCache[packageName]?.let { return it }
-        }
+        labelCache.get(packageName)?.let { return it }
         return try {
             val ai = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0L))
@@ -416,7 +428,7 @@ class AppCatalog(private val context: Context) {
                 pm.getApplicationInfo(packageName, 0)
             }
             val label = pm.getApplicationLabel(ai).toString()
-            synchronized(labelCache) { labelCache[packageName] = label }
+            labelCache.put(packageName, label)
             label
         } catch (_: Throwable) {
             packageName.substringAfterLast('.')
@@ -425,15 +437,10 @@ class AppCatalog(private val context: Context) {
 
     fun getAppIcon(packageName: String): Drawable? {
         if (packageName.isBlank()) return null
-        synchronized(iconCache) {
-            iconCache[packageName]?.let { return it }
-        }
+        iconCache.get(packageName)?.let { return it }
         return try {
             val icon = pm.getApplicationIcon(packageName)
-            synchronized(iconCache) {
-                if (iconCache.size > 96) iconCache.clear()
-                iconCache[packageName] = icon
-            }
+            iconCache.put(packageName, icon)
             icon
         } catch (_: Throwable) {
             null

@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import com.edgeflow.oho.core.compat.AppCatalog
+import com.edgeflow.oho.core.compat.ShizukuHelper
 import com.edgeflow.oho.core.data.ConfigRepository
 
 class EdgeFlowApp : Application() {
@@ -19,6 +20,7 @@ class EdgeFlowApp : Application() {
         super.onCreate()
         repository = ConfigRepository(this)
         appCatalog = AppCatalog(this)
+        ShizukuHelper.init(this)
         createNotificationChannel()
     }
 

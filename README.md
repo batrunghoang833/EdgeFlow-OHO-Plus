@@ -2,7 +2,15 @@
 
 **EdgeFlow OHO+** là ứng dụng cử chỉ vuốt cạnh một tay cho Android (viết bằng **100% Kotlin**), lấy cảm hứng từ **Samsung One Hand Operation + (Good Lock)** và tối ưu hóa độ mượt **120Hz** cùng độ ổn định nền cho **Xiaomi / Redmi (HyperOS)** cũng như mọi thiết bị Android 8.0 – Android 17 (`minSdk 26` – `compileSdk 37`).
 
-## Tính năng chính (v1.0.0)
+## Tính năng mới (v2.0.0)
+
+- **Quick Tools kiểu Samsung OHO+:** Thanh Độ sáng + Âm lượng dạng Pill dày 120Hz, hộp Media/Âm thanh mở rộng 4 kênh (Chuông, Thông báo, Hệ thống, Báo thức) và lưới 12 nút tròn chỉ hiển thị icon.
+- **Tích hợp Shizuku (tùy chọn, không cần Root):** Chạm ngắn bật/tắt trực tiếp **Wi-Fi, 4G/5G, Bluetooth, NFC** ngay trên Quick Tools (chạm giữ mở cài đặt chi tiết).
+- **Chế độ Ngân hàng / VNeID (`disableSelf()`):** Tắt thật Trợ năng 1 chạm (hoặc tự tắt khi mở VNeID / MB Bank / app ngân hàng đã chọn từ Quick Launcher), kèm thông báo & Control Center Tile bật lại 1 chạm qua Shizuku.
+- **Giao diện cài đặt chuẩn Good Lock:** Gom gọn về 1 trang chính trực quan (Công tắc tổng → Xem trước tay nắm → Tay nắm trái/phải → Nhóm cài đặt Cử chỉ, Công cụ nổi, Nâng cao/Shizuku).
+- **Tối ưu gọn nhẹ:** Bỏ `navigation-compose`, chuyển cache icon sang `LruCache(48)`, lắng nghe `TYPE_WINDOWS_CHANGED` động theo cài đặt bàn phím.
+
+## Tính năng cốt lõi
 
 - **Kiến trúc Hybrid siêu nhẹ (~34 MB RAM chạy nền, APK Release ~1.4 MB):**
   - **Tầng Engine & Overlays:** Pure Kotlin + `View`/`Canvas` tăng tốc phần cứng (`LAYER_TYPE_HARDWARE`), không cấp phát bộ nhớ trong `onTouchEvent`/`onDraw` ở 120Hz.

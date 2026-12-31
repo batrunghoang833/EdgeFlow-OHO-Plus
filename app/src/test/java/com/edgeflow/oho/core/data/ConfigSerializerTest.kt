@@ -32,11 +32,12 @@ class ConfigSerializerTest {
             landscapeMode = LandscapeMode.SHRINK,
             lockScreenMode = LockScreenMode.DISABLED,
             excludedPackages = setOf("com.tencent.tmgp.sgame", "com.miHoYo.GenshinImpact"),
+            bankPackages = setOf("com.vnid", "com.mbmobile", "com.VCB"),
             dimExcludedInsteadOfHide = true,
             keepAliveServiceEnabled = false,
             themeMode = ThemeMode.DARK,
             language = AppLanguage.VI,
-            quickToolItems = listOf(QuickToolItem.FLASHLIGHT, QuickToolItem.VIRTUAL_TOUCHPAD),
+            quickToolItems = listOf(QuickToolItem.WIFI_PANEL, QuickToolItem.MOBILE_DATA_PANEL, QuickToolItem.BANK_MODE, QuickToolItem.NFC_PANEL),
             touchpad = TouchpadConfig(sensitivity = 2.2f, cursorSizeDp = 30f, padOpacityPercent = 72),
             quickLauncher = QuickLauncherConfig(
                 apps = listOf("com.android.chrome", "org.telegram.messenger"),
@@ -90,5 +91,8 @@ class ConfigSerializerTest {
         assertEquals(32f, rm.widthDp, 0.01f)
         assertEquals(0, rm.opacityPercent)
         assertTrue(cfg.handleById("left_main")!!.enabled)
+        // Missing bankPackages in v1 backup defaults cleanly to Vietnamese bank + VNeID preset
+        assertTrue("com.vnid" in cfg.bankPackages)
+        assertTrue("com.mbmobile" in cfg.bankPackages)
     }
 }
