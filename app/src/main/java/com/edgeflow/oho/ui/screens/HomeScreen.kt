@@ -83,9 +83,9 @@ fun HomeScreen(
                             !config.masterEnabled -> strings.masterOff
                             config.paused -> strings.pausedLabel
                             else -> when {
-                                secureSettingsOk -> "v2.0.1 · 120Hz · Bank Safe Ready"
-                                shizukuStatus.ready -> "v2.0.1 · 120Hz · Shizuku OK"
-                                else -> "v2.0.1 · 120Hz Ready"
+                                secureSettingsOk -> "v2.0.2 · 120Hz · Bank Safe Ready"
+                                shizukuStatus.ready -> "v2.0.2 · 120Hz · Shizuku OK"
+                                else -> "v2.0.2 · 120Hz Ready"
                             }
                         }
                         Text(

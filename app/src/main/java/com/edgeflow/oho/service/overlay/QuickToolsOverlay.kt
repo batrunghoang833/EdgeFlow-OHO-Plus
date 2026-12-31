@@ -2,7 +2,11 @@ package com.edgeflow.oho.service.overlay
 
 import android.annotation.SuppressLint
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.database.ContentObserver
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -11,6 +15,7 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -59,6 +64,9 @@ class QuickToolsOverlay(
     private val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var rootView: FrameLayout? = null
+    private var settingsObserver: ContentObserver? = null
+    private var audioReceiver: BroadcastReceiver? = null
+    private var receiverRegistered = false
 
     val isShowing: Boolean get() = rootView?.isAttachedToWindow == true
 
@@ -107,15 +115,65 @@ class QuickToolsOverlay(
             scaleY = 0.94f
         }
 
+        // Track live widgets so system changes update them in real time
+        var brightSliderRef: PillSliderView? = null
+        var autoBtnRef: TextView? = null
+        var volSliderRef: PillSliderView? = null
+        var soundTileUpdater: (() -> Unit)? = null
+
+        fun readBrightnessValue(): Int {
+            val rawInt = try {
+                Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+            } catch (_: Throwable) { -1 }
+            if (rawInt in 0..4095) return rawInt
+            val rawFloat = try {
+                Settings.System.getFloat(context.contentResolver, "screen_brightness_float", -1f)
+            } catch (_: Throwable) { -1f }
+            return if (rawFloat in 0f..1f) (rawFloat * 255f).roundToInt() else 128
+        }
+
+        fun readBrightnessAuto(): Boolean = try {
+            Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 0) ==
+                Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+        } catch (_: Throwable) { false }
+
+        fun updateAutoBtnUi(isAuto: Boolean) {
+            val btn = autoBtnRef ?: return
+            btn.setTextColor(if (isAuto) Color.rgb(16, 20, 28) else Color.WHITE)
+            (btn.background as? GradientDrawable)?.setColor(
+                if (isAuto) activeCircleBg else Color.argb(46, 255, 255, 255)
+            )
+        }
+
+        fun syncBrightnessFromSystem() {
+            val slider = brightSliderRef
+            if (slider != null && !slider.isDragging) {
+                val raw = readBrightnessValue()
+                // Support OEMs (e.g. some MIUI/HyperOS builds) that store brightness up to 4095
+                if (raw > slider.getMax() && raw <= 4095) {
+                    slider.setMax(4095)
+                }
+                slider.setProgressSilently(raw.coerceAtLeast(1))
+            }
+            updateAutoBtnUi(readBrightnessAuto())
+        }
+
+        fun syncVolumeFromSystem() {
+            val slider = volSliderRef ?: return
+            if (!slider.isDragging) {
+                val maxM = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                val curM = audio.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxM)
+                slider.setMax(maxM)
+                slider.setProgressSilently(curM)
+            }
+            soundTileUpdater?.invoke()
+        }
+
         // --- 1. Compact Brightness Pill Row ---
         if (config.showBrightnessSliderInQuickTools) {
-            val curBright = try {
-                Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
-            } catch (_: Throwable) { 128 }
-            var autoBright = try {
-                Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 0) ==
-                    Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
-            } catch (_: Throwable) { false }
+            val initialBright = readBrightnessValue()
+            val initialMax = if (initialBright > 255) 4095 else 255
+            var autoBright = readBrightnessAuto()
 
             val brightRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -131,24 +189,28 @@ class QuickToolsOverlay(
 
             val brightSlider = PillSliderView(
                 context = context,
-                max = 255,
-                initialProgress = curBright.coerceIn(1, 255),
+                max = initialMax,
+                initialProgress = initialBright.coerceIn(1, initialMax),
                 activeColor = accent,
                 trackColor = Color.argb(72, 255, 255, 255)
             ) { value ->
                 if (PermissionChecker.canWriteSettings(context)) {
                     try {
-                        Settings.System.putInt(
-                            context.contentResolver,
-                            Settings.System.SCREEN_BRIGHTNESS_MODE,
-                            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
-                        )
+                        if (autoBright) {
+                            Settings.System.putInt(
+                                context.contentResolver,
+                                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                            )
+                            autoBright = false
+                            updateAutoBtnUi(false)
+                        }
+                        val maxNow = brightSliderRef?.getMax() ?: initialMax
                         Settings.System.putInt(
                             context.contentResolver,
                             Settings.System.SCREEN_BRIGHTNESS,
-                            value.coerceIn(1, 255)
+                            value.coerceIn(1, maxNow)
                         )
-                        autoBright = false
                     } catch (_: Throwable) { }
                 } else {
                     dismiss()
@@ -157,6 +219,7 @@ class QuickToolsOverlay(
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, dp(20), 1f)
             }
+            brightSliderRef = brightSlider
 
             val autoBtn = TextView(context).apply {
                 text = "A"
@@ -175,7 +238,7 @@ class QuickToolsOverlay(
                         HyperOsHelper.openWriteSettings(context)
                         return@setOnClickListener
                     }
-                    autoBright = !autoBright
+                    autoBright = !readBrightnessAuto()
                     try {
                         Settings.System.putInt(
                             context.contentResolver,
@@ -184,13 +247,17 @@ class QuickToolsOverlay(
                             else Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
                         )
                     } catch (_: Throwable) { }
-                    setTextColor(if (autoBright) Color.rgb(16, 20, 28) else Color.WHITE)
-                    (background as? GradientDrawable)?.setColor(
-                        if (autoBright) activeCircleBg else Color.argb(46, 255, 255, 255)
-                    )
+                    updateAutoBtnUi(autoBright)
+                    // Catch HyperOS ambient-light ramp shortly after toggling Auto
+                    for (delayMs in longArrayOf(120L, 350L, 700L, 1200L)) {
+                        mainHandler.postDelayed({
+                            if (isShowing) syncBrightnessFromSystem()
+                        }, delayMs)
+                    }
                     HapticHelper.perform(context, HapticStyle.LIGHT)
                 }
             }
+            autoBtnRef = autoBtn
 
             brightRow.addView(brightSlider)
             brightRow.addView(autoBtn)
@@ -215,7 +282,6 @@ class QuickToolsOverlay(
 
             val maxMusic = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
             val curMusic = audio.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxMusic)
-            var volSliderRef: PillSliderView? = null
 
             if (config.showVolumeSliderInQuickTools) {
                 val volRow = LinearLayout(context).apply {
@@ -339,6 +405,9 @@ class QuickToolsOverlay(
                 )
                 icon.setTint(if (nowActive) Color.rgb(18, 22, 30) else accent)
             }
+            if (item == QuickToolItem.SOUND_MODE) {
+                soundTileUpdater = { updateCircleVisual(isItemActive(item, audio, config)) }
+            }
 
             circle.setOnClickListener {
                 HapticHelper.perform(context, HapticStyle.LIGHT)
@@ -387,10 +456,98 @@ class QuickToolsOverlay(
             rootView = backdrop
             backdrop.requestFocus()
             card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(105L).start()
+            registerLiveObservers(
+                onBrightnessChanged = { syncBrightnessFromSystem() },
+                onVolumeChanged = { syncVolumeFromSystem() }
+            )
+            // Initial re-sync on next frame in case system value shifted right as panel opened
+            mainHandler.post {
+                if (isShowing) {
+                    syncBrightnessFromSystem()
+                    syncVolumeFromSystem()
+                }
+            }
         }
     }
 
+    private fun registerLiveObservers(
+        onBrightnessChanged: () -> Unit,
+        onVolumeChanged: () -> Unit
+    ) {
+        unregisterLiveObservers()
+
+        val observer = object : ContentObserver(mainHandler) {
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                onBrightnessChanged()
+            }
+        }
+        try {
+            val cr = context.contentResolver
+            cr.registerContentObserver(
+                Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
+                false,
+                observer
+            )
+            cr.registerContentObserver(
+                Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE),
+                false,
+                observer
+            )
+            cr.registerContentObserver(
+                Settings.System.getUriFor("screen_brightness_float"),
+                false,
+                observer
+            )
+            settingsObserver = observer
+        } catch (_: Throwable) { }
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    ACTION_VOLUME_CHANGED -> {
+                        val stream = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
+                        if (stream == AudioManager.STREAM_MUSIC || stream == -1) {
+                            onVolumeChanged()
+                        }
+                    }
+                    AudioManager.RINGER_MODE_CHANGED_ACTION -> {
+                        onVolumeChanged()
+                    }
+                }
+            }
+        }
+        try {
+            val filter = IntentFilter().apply {
+                addAction(ACTION_VOLUME_CHANGED)
+                addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                context.registerReceiver(receiver, filter)
+            }
+            audioReceiver = receiver
+            receiverRegistered = true
+        } catch (_: Throwable) { }
+    }
+
+    private fun unregisterLiveObservers() {
+        settingsObserver?.let {
+            try { context.contentResolver.unregisterContentObserver(it) } catch (_: Throwable) { }
+        }
+        settingsObserver = null
+
+        if (receiverRegistered) {
+            audioReceiver?.let {
+                try { context.unregisterReceiver(it) } catch (_: Throwable) { }
+            }
+            receiverRegistered = false
+        }
+        audioReceiver = null
+    }
+
     fun dismiss() {
+        unregisterLiveObservers()
         mainHandler.removeCallbacksAndMessages(null)
         val v = rootView ?: return
         rootView = null
@@ -420,6 +577,9 @@ class QuickToolsOverlay(
     private fun dp(value: Int): Int = (value * density).toInt()
 
     companion object {
+        private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
+
         /** Adjusts volume by ~10% of max volume per tap (minimum 1 step). */
         fun computeSteppedVolume(current: Int, max: Int, direction: Int): Int {
             val safeMax = max.coerceAtLeast(1)
@@ -518,7 +678,7 @@ private class SamsungGlyphView(context: Context, private val glyph: SamsungGlyph
 @SuppressLint("ViewConstructor")
 private class PillSliderView(
     context: Context,
-    private val max: Int,
+    private var max: Int,
     initialProgress: Int,
     activeColor: Int,
     trackColor: Int,
@@ -529,6 +689,19 @@ private class PillSliderView(
     private val rect = RectF()
     private val fillRect = RectF()
     private var progress = initialProgress.coerceIn(0, max.coerceAtLeast(1))
+    var isDragging: Boolean = false
+        private set
+
+    fun getMax(): Int = max
+
+    fun setMax(newMax: Int) {
+        val safe = newMax.coerceAtLeast(1)
+        if (safe != max) {
+            max = safe
+            progress = progress.coerceIn(0, max)
+            invalidate()
+        }
+    }
 
     fun setProgressSilently(value: Int) {
         val next = value.coerceIn(0, max.coerceAtLeast(1))
@@ -555,7 +728,8 @@ private class PillSliderView(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (width <= 0) return false
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                isDragging = true
                 parent?.requestDisallowInterceptTouchEvent(true)
                 val pct = (event.x / width.toFloat()).coerceIn(0f, 1f)
                 val next = (pct * max).roundToInt()
@@ -563,6 +737,19 @@ private class PillSliderView(
                     progress = next
                     invalidate()
                     onProgressChanged(next)
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                isDragging = false
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    val pct = (event.x / width.toFloat()).coerceIn(0f, 1f)
+                    val next = (pct * max).roundToInt()
+                    if (next != progress) {
+                        progress = next
+                        invalidate()
+                        onProgressChanged(next)
+                    }
                 }
                 return true
             }
