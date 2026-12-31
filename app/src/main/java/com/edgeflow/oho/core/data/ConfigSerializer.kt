@@ -44,6 +44,7 @@ object ConfigSerializer {
         root.put("lockScreenMode", config.lockScreenMode.name)
         root.put("excludedPackages", JSONArray(config.excludedPackages.toList()))
         root.put("bankPackages", JSONArray(config.bankPackages.toList()))
+        root.put("autoBankModeOnForeground", config.autoBankModeOnForeground)
         root.put("dimExcludedInsteadOfHide", config.dimExcludedInsteadOfHide)
 
         // Reliability & Prefs
@@ -123,6 +124,7 @@ object ConfigSerializer {
                 }
             }
 
+            val savedSchema = root.optInt("schemaVersion", 1)
             val bankPkgs = if (root.has("bankPackages")) {
                 val set = mutableSetOf<String>()
                 val bArr = root.optJSONArray("bankPackages")
@@ -131,6 +133,9 @@ object ConfigSerializer {
                         val pkg = bArr.optString(i, "")
                         if (pkg.isNotBlank()) set.add(pkg)
                     }
+                }
+                if (savedSchema < 3) {
+                    set.addAll(defaults.bankPackages)
                 }
                 set
             } else defaults.bankPackages
@@ -241,6 +246,7 @@ object ConfigSerializer {
                 lockScreenMode = enumOrDefault(root.optString("lockScreenMode"), defaults.lockScreenMode),
                 excludedPackages = excluded,
                 bankPackages = bankPkgs,
+                autoBankModeOnForeground = root.optBoolean("autoBankModeOnForeground", defaults.autoBankModeOnForeground),
                 dimExcludedInsteadOfHide = root.optBoolean("dimExcludedInsteadOfHide", defaults.dimExcludedInsteadOfHide),
                 keepAliveServiceEnabled = root.optBoolean("keepAliveServiceEnabled", defaults.keepAliveServiceEnabled),
                 showDebugLogs = root.optBoolean("showDebugLogs", defaults.showDebugLogs),

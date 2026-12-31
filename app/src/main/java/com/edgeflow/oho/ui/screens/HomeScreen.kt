@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.edgeflow.oho.core.compat.HyperOsHelper
-import com.edgeflow.oho.core.compat.ShizukuStatus
 import com.edgeflow.oho.core.model.ActionType
 import com.edgeflow.oho.core.model.EdgeFlowConfig
 import com.edgeflow.oho.core.model.EdgeSide
@@ -40,7 +39,6 @@ fun HomeScreen(
     a11yEnabled: Boolean,
     batteryIgnored: Boolean,
     secureSettingsOk: Boolean,
-    shizukuStatus: ShizukuStatus,
     onToggleMaster: (Boolean) -> Unit,
     onTogglePause: () -> Unit,
     onEnterBankMode: () -> Unit,
@@ -82,11 +80,7 @@ fun HomeScreen(
                             !a11yEnabled -> if (strings.isVi) "Đang tắt Trợ năng (An toàn Ngân hàng)" else "Accessibility Off (Bank Safe)"
                             !config.masterEnabled -> strings.masterOff
                             config.paused -> strings.pausedLabel
-                            else -> when {
-                                secureSettingsOk -> "v2.0.2 · 120Hz · Bank Safe Ready"
-                                shizukuStatus.ready -> "v2.0.2 · 120Hz · Shizuku OK"
-                                else -> "v2.0.2 · 120Hz Ready"
-                            }
+                            else -> if (secureSettingsOk) "v2.1.0 · 120Hz · Bank & Quick Toggle Ready" else "v2.1.0 · 120Hz Ready"
                         }
                         Text(
                             statusText,

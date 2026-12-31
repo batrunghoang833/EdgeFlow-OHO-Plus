@@ -26,8 +26,6 @@ import androidx.compose.ui.unit.sp
 import com.edgeflow.oho.core.compat.AppCatalog
 import com.edgeflow.oho.core.compat.HyperOsHelper
 import com.edgeflow.oho.core.compat.SecureSettingsHelper
-import com.edgeflow.oho.core.compat.ShizukuHelper
-import com.edgeflow.oho.core.compat.ShizukuStatus
 import com.edgeflow.oho.core.model.*
 import com.edgeflow.oho.ui.components.MultiAppPickerDialog
 import com.edgeflow.oho.ui.components.SectionCard
@@ -48,8 +46,6 @@ fun SystemAndHyperOsScreen(
     secureSettingsOk: Boolean,
     dndOk: Boolean,
     notifOk: Boolean,
-    shizukuStatus: ShizukuStatus,
-    onRequestShizuku: () -> Unit,
     onRequestNotifPermission: () -> Unit,
     onUpdateConfig: ((EdgeFlowConfig) -> EdgeFlowConfig) -> Unit,
     onExportJson: () -> Unit,
@@ -161,9 +157,15 @@ fun SystemAndHyperOsScreen(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
+            SwitchRow(
+                title = if (strings.isVi) "Tự động tắt Trợ năng khi mở VNeID / Ngân hàng" else "Auto-disable Accessibility on Bank / VNeID open",
+                subtitle = if (strings.isVi) "Mở thẳng VNeID hoặc MB Bank từ màn hình chính là tự tắt Trợ năng ngay; dùng xong bấm thông báo hoặc ô Control Center để bật lại." else "Opening any selected bank app automatically turns Accessibility off.",
+                checked = config.autoBankModeOnForeground,
+                onCheckedChange = { v -> onUpdateConfig { it.copy(autoBankModeOnForeground = v) } }
+            )
             OutlinedButton(
                 onClick = { showBankPicker = true },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
             ) {
                 Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -174,33 +176,12 @@ fun SystemAndHyperOsScreen(
             }
             Text(
                 if (strings.isVi)
-                    "Cách dùng: (1) Trước khi mở VNeID/MB Bank, bấm nút Khiên hoặc mở từ Quick Launcher để tắt thật Trợ năng. (2) Dùng xong kéo Control Center bấm 1 chạm ô EdgeFlow để tự bật lại (không cần Shizuku, không bị lỗi CA-E010)."
+                    "Cách dùng: Kéo Control Center bấm ô 'EdgeFlow OHO+' để TẮT thật Trợ năng trước khi vào VNeID/MB Bank → dùng xong bấm lại ô 'EdgeFlow OHO+' để BẬT lại ngay trong 0.1 giây! (Nút Wi-Fi, 4G, Bluetooth, NFC trên Quick Tools cũng tự bật/tắt trực tiếp qua Control Center mà không cần Shizuku.)"
                 else
-                    "Tap the Shield button (or launch a listed app from Quick Launcher) to disable Accessibility cleanly. Tap the Control Center tile afterward to restore instantly.",
+                    "Tap the 'EdgeFlow OHO+' Control Center tile to genuinely turn Accessibility OFF for VNeID/Banking, and tap it again afterward to restore in 0.1s! Wi-Fi, 4G, Bluetooth & NFC also toggle directly without Shizuku.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp)
-            )
-        }
-
-        // Optional Shizuku card (for users who still want direct Wi-Fi/4G/BT toggles without VNeID)
-        SectionCard(title = if (strings.isVi) "Shizuku (Tùy chọn phụ)" else "Shizuku (Optional)") {
-            CheckActionItem(
-                title = if (strings.isVi) "Gạt thẳng Wi-Fi / 4G / BT trên Quick Tools" else "Direct Wi-Fi / 4G / BT toggles",
-                subtitle = when {
-                    shizukuStatus.ready -> if (strings.isVi) "Đang kết nối. Lưu ý: VNeID có thể báo CA-E010 khi đang bật Gỡ lỗi không dây." else "Connected (note: VNeID blocks active Wireless Debugging)."
-                    else -> if (strings.isVi) "Không bắt buộc. Khi không bật Shizuku, nút Wi-Fi / 4G sẽ mở bảng panel mini gọn dưới ngón cái." else "Optional. Without Shizuku, Wi-Fi / 4G opens the compact system panel."
-                },
-                granted = shizukuStatus.ready,
-                actionLabel = if (shizukuStatus.running) strings.grant else strings.openSettings,
-                onClick = {
-                    if (shizukuStatus.running && !shizukuStatus.permissionGranted) {
-                        onRequestShizuku()
-                    } else {
-                        ShizukuHelper.refresh()
-                        HyperOsHelper.openShizukuApp(context)
-                    }
-                }
             )
         }
 

@@ -31,15 +31,13 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
-    <!-- Optional Shizuku integration for direct Wi-Fi / 4G / Bluetooth / NFC toggles & 1-tap Bank Mode recovery -->
-    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+    <!-- Read hardware connectivity state for Quick Tools status indicators -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
 
     <!-- Android 11+ package visibility fallback -->
     <queries>
-        <package android:name="moe.shizuku.privileged.api" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -131,15 +129,6 @@
         <receiver
             android:name=".service.KeepAliveActionReceiver"
             android:exported="false" />
-
-        <!-- Shizuku API provider (used only if user installs & enables Shizuku) -->
-        <provider
-            android:name="rikka.shizuku.ShizukuProvider"
-            android:authorities="${applicationId}.shizuku"
-            android:multiprocess="false"
-            android:enabled="true"
-            android:exported="true"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
     </application>
 </manifest>

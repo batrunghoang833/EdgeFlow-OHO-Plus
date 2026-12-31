@@ -27,7 +27,6 @@ import com.edgeflow.oho.EdgeFlowApp
 import com.edgeflow.oho.core.compat.HyperOsHelper
 import com.edgeflow.oho.core.compat.PermissionChecker
 import com.edgeflow.oho.core.compat.SecureSettingsHelper
-import com.edgeflow.oho.core.compat.ShizukuHelper
 import com.edgeflow.oho.core.model.EdgeSide
 import com.edgeflow.oho.service.EdgeFlowAccessibilityService
 import com.edgeflow.oho.service.KeepAliveService
@@ -50,7 +49,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             val config by app.repository.config.collectAsStateWithLifecycle()
             val logs by app.repository.logs.collectAsStateWithLifecycle()
-            val shizukuStatus by ShizukuHelper.status.collectAsStateWithLifecycle()
             val strings = remember(config.language) { AppStrings.resolve(config.language) }
             val context = LocalContext.current
 
@@ -77,7 +75,6 @@ class MainActivity : ComponentActivity() {
                 secureSettingsOk = SecureSettingsHelper.hasPermission(context)
                 dndOk = PermissionChecker.hasDndPolicyAccess(context)
                 notifOk = PermissionChecker.hasNotificationPermission(context)
-                ShizukuHelper.refresh()
                 KeepAliveService.sync(context, app.repository.config.value)
             }
 
@@ -167,9 +164,23 @@ class MainActivity : ComponentActivity() {
                                 a11yEnabled = a11yEnabled,
                                 batteryIgnored = batteryIgnored,
                                 secureSettingsOk = secureSettingsOk,
-                                shizukuStatus = shizukuStatus,
                                 onToggleMaster = { on ->
                                     app.repository.update { it.copy(masterEnabled = on, paused = false) }
+                                    if (!on) {
+                                        val svc = EdgeFlowAccessibilityService.instance
+                                        if (svc != null) {
+                                            svc.enterBankMode(null)
+                                            a11yEnabled = false
+                                        } else if (SecureSettingsHelper.disableEdgeFlowAccessibility(context)) {
+                                            a11yEnabled = false
+                                        }
+                                    } else if (!a11yEnabled) {
+                                        if (SecureSettingsHelper.restoreAccessibility(context)) {
+                                            a11yEnabled = true
+                                        } else {
+                                            HyperOsHelper.openAccessibilitySettings(context)
+                                        }
+                                    }
                                     KeepAliveService.sync(context, app.repository.config.value)
                                 },
                                 onTogglePause = {
@@ -177,12 +188,21 @@ class MainActivity : ComponentActivity() {
                                     KeepAliveService.sync(context, app.repository.config.value)
                                 },
                                 onEnterBankMode = {
+                                    val disabledSecure = SecureSettingsHelper.disableEdgeFlowAccessibility(context)
                                     val svc = EdgeFlowAccessibilityService.instance
                                     if (svc != null) {
                                         svc.enterBankMode(null)
+                                        a11yEnabled = false
                                         Toast.makeText(
                                             context,
-                                            if (strings.isVi) "Đã tắt Trợ năng thật — vào VNeID/MB Bank ngay!" else "Accessibility disabled for safe Bank/VNeID login!",
+                                            if (strings.isVi) "Đã tắt Trợ năng thật — mở VNeID / MB Bank ngay!" else "Accessibility disabled for safe Bank/VNeID login!",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else if (disabledSecure) {
+                                        a11yEnabled = false
+                                        Toast.makeText(
+                                            context,
+                                            if (strings.isVi) "Đã tắt Trợ năng thật!" else "Accessibility disabled!",
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     } else {
@@ -190,6 +210,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onRestoreAccessibility = {
+                                    app.repository.update { it.copy(masterEnabled = true, paused = false) }
                                     if (!SecureSettingsHelper.restoreAccessibility(context)) {
                                         HyperOsHelper.openAccessibilitySettings(context)
                                     } else {
@@ -244,8 +265,6 @@ class MainActivity : ComponentActivity() {
                                 secureSettingsOk = secureSettingsOk,
                                 dndOk = dndOk,
                                 notifOk = notifOk,
-                                shizukuStatus = shizukuStatus,
-                                onRequestShizuku = { ShizukuHelper.requestPermission() },
                                 onRequestNotifPermission = {
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                         notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)

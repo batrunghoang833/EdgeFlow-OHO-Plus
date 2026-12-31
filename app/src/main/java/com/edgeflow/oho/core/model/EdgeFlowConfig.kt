@@ -218,6 +218,7 @@ data class EdgeFlowConfig(
     val lockScreenMode: LockScreenMode = LockScreenMode.SAFE_ONLY,
     val excludedPackages: Set<String> = emptySet(),
     val bankPackages: Set<String> = defaultBankPackages(),
+    val autoBankModeOnForeground: Boolean = true,
     val dimExcludedInsteadOfHide: Boolean = false,
     // Reliability & Preferences
     val keepAliveServiceEnabled: Boolean = true,
@@ -237,19 +238,33 @@ data class EdgeFlowConfig(
     fun handleById(id: String): HandleConfig? = handles.find { it.id == id }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 2
+        const val CURRENT_SCHEMA_VERSION = 3
 
         fun defaultBankPackages(): Set<String> = setOf(
             "com.vnid",
+            "vn.gov.vneid",
             "com.mbmobile",
+            "com.mbbank.biz",
             "com.VCB",
             "vn.com.techcombank.bb.app",
             "com.vnpay.bidv",
             "com.vietinbank.ipay",
             "com.vnpay.Agribank3g",
+            "com.agribank.agribankplus",
             "com.mservice.momotransfer",
             "com.tpb.mb.gprsandroid",
-            "com.acb.acbmobile"
+            "com.acb.acbmobile",
+            "com.vpbank.vpbankonline",
+            "com.sacombank.ewallet",
+            "xyz.be.cake",
+            "vn.com.msb.smartbanking",
+            "com.vib.myvib2",
+            "com.vnpay.hdbank",
+            "vn.shb.mbanking",
+            "vn.com.lpb.lienviet24h",
+            "vn.com.vng.zalopay",
+            "com.bplus.vtpay",
+            "com.etax.icanhan"
         )
 
         fun defaultHandles(): List<HandleConfig> {

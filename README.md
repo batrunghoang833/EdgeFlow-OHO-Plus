@@ -2,7 +2,15 @@
 
 **EdgeFlow OHO+** là ứng dụng cử chỉ vuốt cạnh một tay cho Android (viết bằng **100% Kotlin**), lấy cảm hứng từ **Samsung One Hand Operation + (Good Lock)** và tối ưu hóa độ mượt **120Hz** cùng độ ổn định nền cho **Xiaomi / Redmi (HyperOS)** cũng như mọi thiết bị Android 8.0 – Android 17 (`minSdk 26` – `compileSdk 37`).
 
-## Tính năng mới (v2.0.2)
+## Tính năng mới (v2.1.0)
+
+- **Hoạt động độc lập 100% trong 1 ứng dụng duy nhất (Loại bỏ hoàn toàn Shizuku & Gỡ lỗi không dây):**
+  - **VNeID & MB Bank / Ngân hàng vào thẳng không lỗi:**
+    - Bấm ô **`EdgeFlow OHO+`** trên Control Center (hoặc gạt tắt công tắc tổng / nút Khiên) sẽ **tắt thật 100% `AccessibilityService`** (`disableSelf()` + xóa khỏi `Settings.Secure`), bấm lại ô **`EdgeFlow OHO+`** để **bật lại ngay trong 0.1 giây** (qua quyền `WRITE_SECURE_SETTINGS` cấp 1 lần rồi tắt sạch ADB — không bao giờ dính lỗi `CA-E010`).
+    - **Tự động tắt Trợ năng khi mở VNeID / MB Bank từ màn hình chính:** Ngay khi phát hiện app ngân hàng / VNeID trong danh sách mở lên, EdgeFlow tự tắt Trợ năng tức thì và hiện thông báo nhẹ để chạm **Bật lại** sau khi giao dịch xong.
+  - **Bật/tắt trực tiếp Wi-Fi, 4G/5G, Bluetooth, NFC ngay từ Quick Tools (không cần Shizuku):** Tự động điều khiển nhanh qua Control Center của HyperOS / Android 12–17 và tự đóng bảng trong tích tắc (chạm giữ vẫn mở trang Cài đặt chi tiết).
+
+## Tính năng v2.0.2
 
 - **Đồng bộ real-time cho thanh Độ sáng & Âm lượng trong Quick Tools:** Lắng nghe `ContentObserver` (`screen_brightness`, `screen_brightness_mode`, `screen_brightness_float` hỗ trợ dải `0..4095` của HyperOS) và `BroadcastReceiver` (`VOLUME_CHANGED_ACTION`, `RINGER_MODE_CHANGED_ACTION`). Khi bấm Auto (`A`), dùng phím cứng âm lượng hoặc chỉnh ở Control Center, thanh trượt Pill & icon Loa tự chạy theo tức thì mà không bị giật tay khi đang kéo.
 

@@ -36,7 +36,7 @@ import com.edgeflow.oho.core.compat.HyperOsHelper
 import com.edgeflow.oho.core.compat.PermissionChecker
 import com.edgeflow.oho.core.compat.SafeWindowManager
 import com.edgeflow.oho.core.compat.ScreenMetricsHelper
-import com.edgeflow.oho.core.compat.ShizukuHelper
+import com.edgeflow.oho.core.compat.SecureSettingsHelper
 import com.edgeflow.oho.core.model.ActionType
 import com.edgeflow.oho.core.model.EdgeFlowConfig
 import com.edgeflow.oho.core.model.EdgeSide
@@ -556,10 +556,10 @@ class QuickToolsOverlay(
 
     private fun isItemActive(item: QuickToolItem, audio: AudioManager, config: EdgeFlowConfig): Boolean {
         return when (item) {
-            QuickToolItem.WIFI_PANEL -> ShizukuHelper.isWifiEnabled(context)
-            QuickToolItem.MOBILE_DATA_PANEL -> ShizukuHelper.isMobileDataEnabled(context)
-            QuickToolItem.BLUETOOTH_PANEL -> ShizukuHelper.isBluetoothEnabled(context)
-            QuickToolItem.NFC_PANEL -> ShizukuHelper.isNfcEnabled(context)
+            QuickToolItem.WIFI_PANEL -> SecureSettingsHelper.isWifiEnabled(context)
+            QuickToolItem.MOBILE_DATA_PANEL -> SecureSettingsHelper.isMobileDataEnabled(context)
+            QuickToolItem.BLUETOOTH_PANEL -> SecureSettingsHelper.isBluetoothEnabled(context)
+            QuickToolItem.NFC_PANEL -> SecureSettingsHelper.isNfcEnabled(context)
             QuickToolItem.FLASHLIGHT -> isTorchOn()
             QuickToolItem.AUTO_ROTATE -> try {
                 Settings.System.getInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
@@ -588,6 +588,10 @@ class QuickToolsOverlay(
         }
 
         private val DISMISS_ON_CLICK = setOf(
+            QuickToolItem.WIFI_PANEL,
+            QuickToolItem.MOBILE_DATA_PANEL,
+            QuickToolItem.BLUETOOTH_PANEL,
+            QuickToolItem.NFC_PANEL,
             QuickToolItem.SCREENSHOT,
             QuickToolItem.LOCK_SCREEN,
             QuickToolItem.SPLIT_SCREEN,

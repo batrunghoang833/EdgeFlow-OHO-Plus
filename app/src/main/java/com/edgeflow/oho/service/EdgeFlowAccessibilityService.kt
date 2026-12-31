@@ -28,7 +28,7 @@ import com.edgeflow.oho.EdgeFlowApp
 import com.edgeflow.oho.core.compat.HyperOsHelper
 import com.edgeflow.oho.core.compat.PermissionChecker
 import com.edgeflow.oho.core.compat.ScreenMetricsHelper
-import com.edgeflow.oho.core.compat.ShizukuHelper
+import com.edgeflow.oho.core.compat.SecureSettingsHelper
 import com.edgeflow.oho.core.gesture.ContextRuleEvaluator
 import com.edgeflow.oho.core.gesture.ContextSnapshot
 import com.edgeflow.oho.core.model.ActionType
@@ -75,6 +75,7 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
     private lateinit var floatingNavOverlay: FloatingNavOverlay
     private lateinit var radialPieOverlay: RadialPieOverlay
     private lateinit var reachabilityOverlay: ReachabilityGuideOverlay
+    private lateinit var controlCenterAutomator: ControlCenterToggleAutomator
 
     private var cameraManager: CameraManager? = null
     private var torchCameraId: String? = null
@@ -85,6 +86,7 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
     private var lastAnchorY = 800f
     private var lastRealAppPackage: String = ""
     private var currentRealAppPackage: String = ""
+    private var bypassAutoBankUntilExitPkg: String = ""
 
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
@@ -210,6 +212,9 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
             onNotifications = { performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) },
             onQuickSettings = { performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS) }
         )
+        controlCenterAutomator = ControlCenterToggleAutomator(this) { msg ->
+            app.repository.log("QSAuto", msg)
+        }
     }
 
     private fun registerScreenReceiver() {
@@ -231,6 +236,24 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val pkg = event.packageName?.toString().orEmpty()
             if (pkg.isNotBlank() && pkg !in IGNORED_FOREGROUND_PACKAGES) {
+                if (bypassAutoBankUntilExitPkg.isNotEmpty() && pkg != bypassAutoBankUntilExitPkg) {
+                    bypassAutoBankUntilExitPkg = ""
+                }
+                if (currentConfig.autoBankModeOnForeground &&
+                    pkg != packageName &&
+                    pkg in currentConfig.bankPackages
+                ) {
+                    val sinceManualRestore =
+                        android.os.SystemClock.uptimeMillis() - SecureSettingsHelper.lastManualRestoreUptimeMs
+                    if (sinceManualRestore in 0L..2500L && currentRealAppPackage.isEmpty()) {
+                        // User manually restored EdgeFlow while still viewing the bank app; wait until they leave it
+                        bypassAutoBankUntilExitPkg = pkg
+                    } else if (pkg != bypassAutoBankUntilExitPkg) {
+                        app.repository.log("BankMode", "Auto-disabling Accessibility for foreground bank app: $pkg")
+                        enterBankMode(launchPackage = null)
+                        return
+                    }
+                }
                 if (pkg != currentRealAppPackage) {
                     if (currentRealAppPackage.isNotBlank() && currentRealAppPackage != packageName) {
                         lastRealAppPackage = currentRealAppPackage
@@ -494,46 +517,69 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
     }
 
     /**
-     * Bank / VNeID Safe Mode: officially calls AccessibilityService.disableSelf() so apps
-     * checking active Accessibility services allow login normally without bypassing security.
-     * Posts a 1-tap restore notification (auto re-enables immediately via Shizuku if ready).
+     * Bank / VNeID Safe Mode: officially calls AccessibilityService.disableSelf() AND removes
+     * EdgeFlow from Settings.Secure (when WRITE_SECURE_SETTINGS is granted) so VNeID & banking
+     * apps see Accessibility 100% disabled.
      */
     fun enterBankMode(launchPackage: String?) {
         app.repository.log("BankMode", "Entering bank mode (launch=$launchPackage)")
         dismissModals(null)
         if (::handleManager.isInitialized) handleManager.releaseAll()
+        try { stopService(Intent(this, KeepAliveService::class.java)) } catch (_: Throwable) { }
         KeepAliveService.showBankModeRestoreNotification(this)
         if (!launchPackage.isNullOrBlank()) {
-            mainHandler.postDelayed({ app.appCatalog.launchApp(launchPackage) }, 140L)
+            mainHandler.postDelayed({ app.appCatalog.launchApp(launchPackage) }, 170L)
         }
         disableSelf()
+        SecureSettingsHelper.disableEdgeFlowAccessibility(this)
+        requestTileRefresh()
     }
 
     private fun handleQuickToolItem(item: QuickToolItem, longPress: Boolean) {
         when (item) {
             QuickToolItem.WIFI_PANEL -> {
-                if (!longPress && ShizukuHelper.toggleWifi(this)) return
-                if (longPress || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                if (longPress) {
                     HyperOsHelper.tryStart(this, Intent(Settings.ACTION_WIFI_SETTINGS))
                 } else {
-                    HyperOsHelper.tryStart(this, Intent(Settings.Panel.ACTION_WIFI))
+                    controlCenterAutomator.toggle(ControlCenterToggleAutomator.ToggleTarget.WIFI) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            HyperOsHelper.tryStart(this, Intent(Settings.Panel.ACTION_WIFI))
+                        } else {
+                            HyperOsHelper.tryStart(this, Intent(Settings.ACTION_WIFI_SETTINGS))
+                        }
+                    }
                 }
             }
             QuickToolItem.BLUETOOTH_PANEL -> {
-                if (!longPress && ShizukuHelper.toggleBluetooth(this)) return
-                HyperOsHelper.tryStart(this, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                if (longPress) {
+                    HyperOsHelper.tryStart(this, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                } else {
+                    controlCenterAutomator.toggle(ControlCenterToggleAutomator.ToggleTarget.BLUETOOTH) {
+                        HyperOsHelper.tryStart(this, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                    }
+                }
             }
             QuickToolItem.MOBILE_DATA_PANEL -> {
-                if (!longPress && ShizukuHelper.toggleMobileData(this)) return
-                if (longPress || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                if (longPress) {
                     HyperOsHelper.tryStart(this, Intent(Settings.ACTION_DATA_ROAMING_SETTINGS))
                 } else {
-                    HyperOsHelper.tryStart(this, Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+                    controlCenterAutomator.toggle(ControlCenterToggleAutomator.ToggleTarget.MOBILE_DATA) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            HyperOsHelper.tryStart(this, Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+                        } else {
+                            HyperOsHelper.tryStart(this, Intent(Settings.ACTION_DATA_ROAMING_SETTINGS))
+                        }
+                    }
                 }
             }
             QuickToolItem.NFC_PANEL -> {
-                if (!longPress && ShizukuHelper.toggleNfc(this)) return
-                HyperOsHelper.openNfcSettings(this)
+                if (longPress) {
+                    HyperOsHelper.openNfcSettings(this)
+                } else {
+                    controlCenterAutomator.toggle(ControlCenterToggleAutomator.ToggleTarget.NFC) {
+                        HyperOsHelper.openNfcSettings(this)
+                    }
+                }
             }
             QuickToolItem.FLASHLIGHT -> toggleFlashlight()
             QuickToolItem.AUTO_ROTATE -> toggleAutoRotate()

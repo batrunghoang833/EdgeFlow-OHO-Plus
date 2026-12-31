@@ -230,15 +230,6 @@ object HyperOsHelper {
         tryStart(context, Intent(Settings.ACTION_NFC_SETTINGS))
             || tryStart(context, Intent(Settings.ACTION_WIRELESS_SETTINGS))
 
-    fun openShizukuApp(context: Context): Boolean {
-        val intent = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-        if (intent != null && tryStart(context, intent)) return true
-        return tryStart(
-            context,
-            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RikkaApps/Shizuku/releases"))
-        )
-    }
-
     fun tryStart(context: Context, intent: Intent): Boolean {
         return try {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -252,8 +243,22 @@ object HyperOsHelper {
 
 object PermissionChecker {
     fun isAccessibilityEnabled(context: Context): Boolean {
-        if (EdgeFlowAccessibilityService.isRunning) return true
         return try {
+            val cr = context.contentResolver
+            val enabledSetting = Settings.Secure.getString(
+                cr,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ).orEmpty()
+            val expectedFlat = "${context.packageName}/${EdgeFlowAccessibilityService::class.java.name}"
+            val expectedShort = "${context.packageName}/.service.EdgeFlowAccessibilityService"
+            val inSecureList = enabledSetting.split(':').any { entry ->
+                val trimmed = entry.trim()
+                trimmed.equals(expectedFlat, ignoreCase = true) ||
+                    trimmed.equals(expectedShort, ignoreCase = true) ||
+                    trimmed.startsWith("${context.packageName}/", ignoreCase = true)
+            }
+            if (inSecureList) return true
+
             val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
                 ?: return false
             val expected = ComponentName(context, EdgeFlowAccessibilityService::class.java)
@@ -263,7 +268,7 @@ object PermissionChecker {
                 info.packageName == expected.packageName && info.name == expected.className
             }
         } catch (_: Throwable) {
-            false
+            EdgeFlowAccessibilityService.isRunning
         }
     }
 
