@@ -6,7 +6,7 @@ import android.content.Context
 import android.content.Intent
 import com.edgeflow.oho.EdgeFlowApp
 import com.edgeflow.oho.core.compat.HyperOsHelper
-import com.edgeflow.oho.core.compat.ShizukuHelper
+import com.edgeflow.oho.core.compat.SecureSettingsHelper
 
 class KeepAliveActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -19,7 +19,7 @@ class KeepAliveActionReceiver : BroadcastReceiver() {
             ACTION_RESTORE_ACCESSIBILITY -> {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 nm?.cancel(KeepAliveService.BANK_NOTIFICATION_ID)
-                if (!ShizukuHelper.enableEdgeFlowAccessibility(context)) {
+                if (!SecureSettingsHelper.restoreAccessibility(context)) {
                     HyperOsHelper.openAccessibilitySettings(context)
                 }
             }

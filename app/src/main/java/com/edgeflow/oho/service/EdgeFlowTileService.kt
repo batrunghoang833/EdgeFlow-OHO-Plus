@@ -7,11 +7,12 @@ import com.edgeflow.oho.EdgeFlowApp
 import com.edgeflow.oho.R
 import com.edgeflow.oho.core.compat.HyperOsHelper
 import com.edgeflow.oho.core.compat.PermissionChecker
-import com.edgeflow.oho.core.compat.ShizukuHelper
+import com.edgeflow.oho.core.compat.SecureSettingsHelper
 
 /**
  * Quick Settings / HyperOS Control Center Tile for instant 1-tap Pause / Resume
- * AND 1-tap restore of Accessibility after Bank / VNeID mode (via Shizuku when active).
+ * AND 1-tap restore of Accessibility after Bank / VNeID mode
+ * (prefers WRITE_SECURE_SETTINGS so no Shizuku/ADB stays enabled!).
  */
 class EdgeFlowTileService : TileService() {
 
@@ -23,7 +24,7 @@ class EdgeFlowTileService : TileService() {
     override fun onClick() {
         super.onClick()
         if (!PermissionChecker.isAccessibilityEnabled(this)) {
-            if (!ShizukuHelper.enableEdgeFlowAccessibility(this)) {
+            if (!SecureSettingsHelper.restoreAccessibility(this)) {
                 HyperOsHelper.openAccessibilitySettings(this)
             }
             updateTile()

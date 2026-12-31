@@ -39,6 +39,7 @@ fun HomeScreen(
     strings: AppStrings,
     a11yEnabled: Boolean,
     batteryIgnored: Boolean,
+    secureSettingsOk: Boolean,
     shizukuStatus: ShizukuStatus,
     onToggleMaster: (Boolean) -> Unit,
     onTogglePause: () -> Unit,
@@ -81,7 +82,11 @@ fun HomeScreen(
                             !a11yEnabled -> if (strings.isVi) "Đang tắt Trợ năng (An toàn Ngân hàng)" else "Accessibility Off (Bank Safe)"
                             !config.masterEnabled -> strings.masterOff
                             config.paused -> strings.pausedLabel
-                            else -> if (shizukuStatus.ready) "v2.0 · 120Hz · Shizuku OK" else "v2.0 · 120Hz Ready"
+                            else -> when {
+                                secureSettingsOk -> "v2.0.1 · 120Hz · Bank Safe Ready"
+                                shizukuStatus.ready -> "v2.0.1 · 120Hz · Shizuku OK"
+                                else -> "v2.0.1 · 120Hz Ready"
+                            }
                         }
                         Text(
                             statusText,
@@ -121,8 +126,8 @@ fun HomeScreen(
             }
         }
 
-        // Alert Banner if HyperOS battery or Accessibility needs attention
-        if (!a11yEnabled || !batteryIgnored || (HyperOsHelper.isXiaomiFamily && !shizukuStatus.ready)) {
+        // Alert Banner if Accessibility, battery, or WRITE_SECURE_SETTINGS needs setup
+        if (!a11yEnabled || !batteryIgnored || !secureSettingsOk) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -142,9 +147,9 @@ fun HomeScreen(
                     Spacer(Modifier.width(12.dp))
                     Text(
                         when {
-                            !a11yEnabled -> if (strings.isVi) "Chạm để bật lại Trợ năng hoặc kết nối Shizuku." else "Tap to re-enable Accessibility or connect Shizuku."
+                            !a11yEnabled -> if (strings.isVi) "Chạm để bật lại Trợ năng (hoặc xem hướng dẫn 1 chạm)." else "Tap to re-enable Accessibility."
                             !batteryIgnored -> strings.batteryMissing
-                            else -> if (strings.isVi) "Kết nối Shizuku để bật/tắt trực tiếp Wi-Fi, 4G/5G & Bluetooth." else "Connect Shizuku for direct Wi-Fi, 4G/5G & Bluetooth toggles."
+                            else -> if (strings.isVi) "Mẹo VNeID/MB Bank: cấp WRITE_SECURE_SETTINGS 1 lần rồi tắt ADB (không lo lỗi CA-E010)." else "Bank/VNeID tip: grant WRITE_SECURE_SETTINGS once & turn off ADB."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f)
@@ -201,15 +206,15 @@ fun HomeScreen(
             HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
             NavRow(
                 icon = Icons.Rounded.Widgets,
-                title = if (strings.isVi) "Công cụ nổi (Quick Tools v2)" else "Power Tools (Quick Tools v2)",
-                subtitle = if (strings.isVi) "Quick Tools kiểu Samsung, Launcher, Touchpad, Pie Menu" else "Samsung-style Quick Tools, Launcher, Touchpad, Pie",
+                title = if (strings.isVi) "Công cụ nổi (Quick Tools)" else "Power Tools (Quick Tools)",
+                subtitle = if (strings.isVi) "Quick Tools gọn kiểu Samsung, Launcher, Touchpad, Pie" else "Compact Samsung Quick Tools, Launcher, Touchpad, Pie",
                 onClick = onOpenTools
             )
             HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
             NavRow(
                 icon = Icons.Rounded.Settings,
-                title = if (strings.isVi) "Nâng cao, Shizuku & VNeID / Bank" else "Advanced, Shizuku & Bank Mode",
-                subtitle = if (strings.isVi) "Bật/tắt Wi-Fi/4G trực tiếp, app ngân hàng, HyperOS, Sao lưu" else "Direct Wi-Fi/4G toggles, bank apps, HyperOS, Backup",
+                title = if (strings.isVi) "VNeID / Ngân hàng, HyperOS & Cài đặt" else "Bank Mode, HyperOS & Settings",
+                subtitle = if (strings.isVi) "Cấp WRITE_SECURE_SETTINGS 1 lần, ngoại lệ game, Sao lưu" else "One-time WRITE_SECURE_SETTINGS, exclusions, Backup",
                 onClick = onOpenSystem
             )
         }

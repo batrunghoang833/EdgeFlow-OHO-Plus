@@ -2,7 +2,13 @@
 
 **EdgeFlow OHO+** là ứng dụng cử chỉ vuốt cạnh một tay cho Android (viết bằng **100% Kotlin**), lấy cảm hứng từ **Samsung One Hand Operation + (Good Lock)** và tối ưu hóa độ mượt **120Hz** cùng độ ổn định nền cho **Xiaomi / Redmi (HyperOS)** cũng như mọi thiết bị Android 8.0 – Android 17 (`minSdk 26` – `compileSdk 37`).
 
-## Tính năng mới (v2.0.0)
+## Tính năng mới (v2.0.1)
+
+- **VNeID / MB Bank siêu gọn (không cần Shizuku chạy ngầm, không dính lỗi `CA-E010`):** Hỗ trợ quyền chuẩn `WRITE_SECURE_SETTINGS` (cấp 1 lần qua laptop/ADB rồi tắt sạch ADB & Tùy chọn nhà phát triển) để bật lại Trợ năng 1 chạm sau khi thoát Chế độ Ngân hàng.
+- **Quick Tools gọn kiểu Samsung OHO+:** Thu nhỏ kích thước vừa vặn 1 ngón cái (`248dp`), bộ icon vector giống Samsung (đèn pin, chụp MH, xoay MH, khóa MH, loa, Wi-Fi, 4G `↓↑`, Bluetooth, NFC, khiên Bank Mode).
+- **Mũi tên `︿ / ﹀` tăng/giảm ±10% âm lượng mỗi chạm** (cập nhật thanh trượt Pill ngay lập tức thay vì phải kéo thả).
+
+## Tính năng v2.0.0
 
 - **Quick Tools kiểu Samsung OHO+:** Thanh Độ sáng + Âm lượng dạng Pill dày 120Hz, hộp Media/Âm thanh mở rộng 4 kênh (Chuông, Thông báo, Hệ thống, Báo thức) và lưới 12 nút tròn chỉ hiển thị icon.
 - **Tích hợp Shizuku (tùy chọn, không cần Root):** Chạm ngắn bật/tắt trực tiếp **Wi-Fi, 4G/5G, Bluetooth, NFC** ngay trên Quick Tools (chạm giữ mở cài đặt chi tiết).

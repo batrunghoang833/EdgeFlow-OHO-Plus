@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.edgeflow.oho.EdgeFlowApp
 import com.edgeflow.oho.core.compat.HyperOsHelper
 import com.edgeflow.oho.core.compat.PermissionChecker
+import com.edgeflow.oho.core.compat.SecureSettingsHelper
 import com.edgeflow.oho.core.compat.ShizukuHelper
 import com.edgeflow.oho.core.model.EdgeSide
 import com.edgeflow.oho.service.EdgeFlowAccessibilityService
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
             var overlayEnabled by remember { mutableStateOf(PermissionChecker.canDrawOverlays(context)) }
             var batteryIgnored by remember { mutableStateOf(PermissionChecker.isIgnoringBatteryOptimizations(context)) }
             var writeSettingsOk by remember { mutableStateOf(PermissionChecker.canWriteSettings(context)) }
+            var secureSettingsOk by remember { mutableStateOf(SecureSettingsHelper.hasPermission(context)) }
             var dndOk by remember { mutableStateOf(PermissionChecker.hasDndPolicyAccess(context)) }
             var notifOk by remember { mutableStateOf(PermissionChecker.hasNotificationPermission(context)) }
 
@@ -72,6 +74,7 @@ class MainActivity : ComponentActivity() {
                 overlayEnabled = PermissionChecker.canDrawOverlays(context)
                 batteryIgnored = PermissionChecker.isIgnoringBatteryOptimizations(context)
                 writeSettingsOk = PermissionChecker.canWriteSettings(context)
+                secureSettingsOk = SecureSettingsHelper.hasPermission(context)
                 dndOk = PermissionChecker.hasDndPolicyAccess(context)
                 notifOk = PermissionChecker.hasNotificationPermission(context)
                 ShizukuHelper.refresh()
@@ -163,6 +166,7 @@ class MainActivity : ComponentActivity() {
                                 strings = strings,
                                 a11yEnabled = a11yEnabled,
                                 batteryIgnored = batteryIgnored,
+                                secureSettingsOk = secureSettingsOk,
                                 shizukuStatus = shizukuStatus,
                                 onToggleMaster = { on ->
                                     app.repository.update { it.copy(masterEnabled = on, paused = false) }
@@ -186,8 +190,10 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onRestoreAccessibility = {
-                                    if (!ShizukuHelper.enableEdgeFlowAccessibility(context)) {
+                                    if (!SecureSettingsHelper.restoreAccessibility(context)) {
                                         HyperOsHelper.openAccessibilitySettings(context)
+                                    } else {
+                                        a11yEnabled = true
                                     }
                                 },
                                 onToggleHandleSide = { side: EdgeSide, enabled: Boolean ->
@@ -235,6 +241,7 @@ class MainActivity : ComponentActivity() {
                                 overlayEnabled = overlayEnabled,
                                 batteryIgnored = batteryIgnored,
                                 writeSettingsOk = writeSettingsOk,
+                                secureSettingsOk = secureSettingsOk,
                                 dndOk = dndOk,
                                 notifOk = notifOk,
                                 shizukuStatus = shizukuStatus,

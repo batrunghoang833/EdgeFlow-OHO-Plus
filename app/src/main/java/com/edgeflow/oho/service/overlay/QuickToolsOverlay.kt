@@ -37,15 +37,17 @@ import com.edgeflow.oho.core.model.EdgeFlowConfig
 import com.edgeflow.oho.core.model.EdgeSide
 import com.edgeflow.oho.core.model.HapticStyle
 import com.edgeflow.oho.core.model.QuickToolItem
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
- * Samsung OHO+ v2 style Quick Tools panel:
- * - Thick 120Hz pill Brightness slider with Auto toggle
- * - Separate rounded Audio & Media container with pill Volume slider, Prev/Play/Next,
- *   and inline expand/collapse (chevron) revealing 4 independent audio channels
- *   (Media, Ringtone, Notification, System)
- * - Clean 3x4 grid of 12 circular icon-only buttons with direct Shizuku toggle (tap)
- *   and detail settings (long press).
+ * Compact Samsung OHO+ v2.1 Quick Tools panel:
+ * - Sized snugly for one-thumb reach (~248dp max width)
+ * - Thick pill Brightness slider + Auto (A) toggle
+ * - Separate rounded Audio & Media box with pill Volume slider, Prev / Play / Next,
+ *   and Up / Down arrows adjusting media volume by ±10% per tap (updates slider live!)
+ * - Clean 3x4 grid of 12 circular icon-only buttons using Samsung-style glyphs.
  */
 class QuickToolsOverlay(
     private val context: Context,
@@ -57,7 +59,6 @@ class QuickToolsOverlay(
     private val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var rootView: FrameLayout? = null
-    private var audioExpanded = false
 
     val isShowing: Boolean get() = rootView?.isAttachedToWindow == true
 
@@ -68,13 +69,11 @@ class QuickToolsOverlay(
     @SuppressLint("ClickableViewAccessibility")
     fun show(config: EdgeFlowConfig, side: EdgeSide) {
         dismiss()
-        audioExpanded = false
         val screen = ScreenMetricsHelper.read(context)
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val accent = config.animationColorArgb.toInt()
-        val accentSoftBg = Color.argb(68, Color.red(accent), Color.green(accent), Color.blue(accent))
-        val activeCircleBg = Color.argb(242, 244, 248, 252)
-        val inactiveCircleBg = accentSoftBg
+        val inactiveCircleBg = Color.argb(66, Color.red(accent), Color.green(accent), Color.blue(accent))
+        val activeCircleBg = Color.argb(245, 245, 248, 252)
 
         val backdrop = object : FrameLayout(context) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -85,29 +84,30 @@ class QuickToolsOverlay(
                 return super.dispatchKeyEvent(event)
             }
         }.apply {
-            setBackgroundColor(Color.argb(90, 0, 0, 0))
+            setBackgroundColor(Color.argb(80, 0, 0, 0))
             isFocusableInTouchMode = true
             setOnClickListener { dismiss() }
         }
 
-        val cardWidth = minOf((screen.widthPx * 0.78f).toInt(), dp(294))
+        // Compact Samsung-matched width
+        val cardWidth = minOf((screen.widthPx * 0.67f).toInt(), dp(248))
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setPadding(dp(11), dp(11), dp(11), dp(11))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(28).toFloat()
-                setColor(Color.argb(236, 22, 18, 24))
-                setStroke(dp(1), Color.argb(54, 255, 255, 255))
+                cornerRadius = dp(24).toFloat()
+                setColor(Color.argb(240, 20, 17, 22))
+                setStroke(dp(1), Color.argb(52, 255, 255, 255))
             }
-            elevation = dp(14).toFloat()
+            elevation = dp(12).toFloat()
             isClickable = true
-            alpha = 0.72f
+            alpha = 0.78f
             scaleX = 0.94f
             scaleY = 0.94f
         }
 
-        // --- 1. Brightness Pill Row ---
+        // --- 1. Compact Brightness Pill Row ---
         if (config.showBrightnessSliderInQuickTools) {
             val curBright = try {
                 Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
@@ -121,13 +121,13 @@ class QuickToolsOverlay(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(36)
-                ).apply { bottomMargin = dp(10) }
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(28)
+                ).apply { bottomMargin = dp(8) }
             }
 
-            val sunIcon = SunGlyphView(context, Color.WHITE).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(10) }
-            }
+            brightRow.addView(SunGlyphView(context, Color.WHITE).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(19), dp(19)).apply { marginEnd = dp(8) }
+            })
 
             val brightSlider = PillSliderView(
                 context = context,
@@ -155,16 +155,16 @@ class QuickToolsOverlay(
                     HyperOsHelper.openWriteSettings(context)
                 }
             }.apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(26), 1f)
+                layoutParams = LinearLayout.LayoutParams(0, dp(20), 1f)
             }
 
             val autoBtn = TextView(context).apply {
                 text = "A"
                 gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 paint.isFakeBoldText = true
                 setTextColor(if (autoBright) Color.rgb(16, 20, 28) else Color.WHITE)
-                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginStart = dp(8) }
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginStart = dp(7) }
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(if (autoBright) activeCircleBg else Color.argb(46, 255, 255, 255))
@@ -192,40 +192,41 @@ class QuickToolsOverlay(
                 }
             }
 
-            brightRow.addView(sunIcon)
             brightRow.addView(brightSlider)
             brightRow.addView(autoBtn)
             card.addView(brightRow)
         }
 
-        // --- 2. Samsung-style Audio & Media Box (with expandable 4-channel sliders) ---
+        // --- 2. Compact Samsung Audio & Media Box (Arrows = ±10% Volume!) ---
         if (config.showVolumeSliderInQuickTools || config.showMediaControlsInQuickTools) {
             val audioBox = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setPadding(dp(10), dp(8), dp(10), dp(7))
                 background = GradientDrawable().apply {
-                    cornerRadius = dp(20).toFloat()
-                    setColor(Color.argb(190, 5, 7, 10))
+                    cornerRadius = dp(18).toFloat()
+                    setColor(Color.argb(200, 5, 7, 10))
                     setStroke(dp(1), Color.argb(28, 255, 255, 255))
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(12) }
+                ).apply { bottomMargin = dp(9) }
             }
 
+            val maxMusic = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val curMusic = audio.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxMusic)
+            var volSliderRef: PillSliderView? = null
+
             if (config.showVolumeSliderInQuickTools) {
-                val maxMusic = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                val curMusic = audio.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxMusic)
                 val volRow = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, dp(30)
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(24)
                     )
                 }
-                val speakerIcon = MiniActionIconView(context, ActionType.VOLUME_PANEL, accent).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(10) }
+                val speakerIcon = SamsungGlyphView(context, SamsungGlyph.SPEAKER, accent).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) }
                     setOnClickListener {
                         onToolAction(QuickToolItem.SOUND_MODE, false)
                         HapticHelper.perform(context, HapticStyle.LIGHT)
@@ -242,101 +243,61 @@ class QuickToolsOverlay(
                         audio.setStreamVolume(AudioManager.STREAM_MUSIC, value.coerceIn(0, maxMusic), 0)
                     } catch (_: Throwable) { }
                 }.apply {
-                    layoutParams = LinearLayout.LayoutParams(0, dp(24), 1f)
+                    layoutParams = LinearLayout.LayoutParams(0, dp(20), 1f)
                 }
+                volSliderRef = volSlider
                 volRow.addView(speakerIcon)
                 volRow.addView(volSlider)
                 audioBox.addView(volRow)
             }
 
-            // Expandable 4-channel volume section (Media / Ringtone / Notification / System)
-            val expandedContainer = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                visibility = View.GONE
+            // 5-button row: Prev | Play/Pause | Next | Up (+10% Vol) | Down (-10% Vol)
+            val ctrlRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(8) }
-            }
-            val streams = listOf(
-                Triple(AudioManager.STREAM_RING, "R", "Ring"),
-                Triple(AudioManager.STREAM_NOTIFICATION, "N", "Notif"),
-                Triple(AudioManager.STREAM_SYSTEM, "S", "Sys"),
-                Triple(AudioManager.STREAM_ALARM, "A", "Alarm")
-            )
-            for ((stream, tag, _) in streams) {
-                val maxV = audio.getStreamMaxVolume(stream).coerceAtLeast(1)
-                val curV = audio.getStreamVolume(stream).coerceIn(0, maxV)
-                val row = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, dp(26)
-                    ).apply { topMargin = dp(4) }
-                }
-                val tagView = TextView(context).apply {
-                    text = tag
-                    gravity = Gravity.CENTER
-                    setTextColor(accent)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    paint.isFakeBoldText = true
-                    layoutParams = LinearLayout.LayoutParams(dp(24), dp(22)).apply { marginEnd = dp(8) }
-                }
-                val slider = PillSliderView(
-                    context = context,
-                    max = maxV,
-                    initialProgress = curV,
-                    activeColor = accent,
-                    trackColor = Color.argb(60, 255, 255, 255)
-                ) { v ->
-                    try { audio.setStreamVolume(stream, v.coerceIn(0, maxV), 0) } catch (_: Throwable) { }
-                }.apply {
-                    layoutParams = LinearLayout.LayoutParams(0, dp(20), 1f)
-                }
-                row.addView(tagView)
-                row.addView(slider)
-                expandedContainer.addView(row)
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(28)
+                ).apply { topMargin = dp(6) }
             }
 
-            if (config.showMediaControlsInQuickTools || config.showVolumeSliderInQuickTools) {
-                val ctrlRow = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, dp(34)
-                    ).apply { topMargin = dp(8) }
-                }
-                for (act in listOf(ActionType.MEDIA_PREV, ActionType.MEDIA_PLAY_PAUSE, ActionType.MEDIA_NEXT)) {
-                    ctrlRow.addView(MiniActionIconView(context, act, accent).apply {
-                        layoutParams = LinearLayout.LayoutParams(0, dp(30), 1f)
-                        setOnClickListener {
-                            HapticHelper.perform(context, HapticStyle.LIGHT)
-                            onMediaAction(act)
-                        }
-                    })
-                }
-                val chevronUp = ChevronGlyphView(context, up = true, tint = Color.argb(210, 255, 255, 255)).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, dp(28), 0.75f)
-                }
-                val chevronDown = ChevronGlyphView(context, up = false, tint = accent).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, dp(28), 0.75f)
-                }
-                val toggleExpand: (Boolean) -> Unit = { expand ->
-                    audioExpanded = expand
-                    expandedContainer.visibility = if (expand) View.VISIBLE else View.GONE
-                    HapticHelper.perform(context, HapticStyle.LIGHT)
-                }
-                chevronUp.setOnClickListener { toggleExpand(false) }
-                chevronDown.setOnClickListener { toggleExpand(!audioExpanded) }
-                ctrlRow.addView(chevronUp)
-                ctrlRow.addView(chevronDown)
-                audioBox.addView(ctrlRow)
+            val mediaGlyphs = listOf(
+                SamsungGlyph.MEDIA_PREV to ActionType.MEDIA_PREV,
+                SamsungGlyph.MEDIA_PLAY_PAUSE to ActionType.MEDIA_PLAY_PAUSE,
+                SamsungGlyph.MEDIA_NEXT to ActionType.MEDIA_NEXT
+            )
+            for ((glyph, act) in mediaGlyphs) {
+                ctrlRow.addView(SamsungGlyphView(context, glyph, accent).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(24), 1f)
+                    setOnClickListener {
+                        HapticHelper.perform(context, HapticStyle.LIGHT)
+                        onMediaAction(act)
+                    }
+                })
             }
-            audioBox.addView(expandedContainer)
+
+            fun nudgeVolume(direction: Int) {
+                val cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxMusic)
+                val next = computeSteppedVolume(cur, maxMusic, direction)
+                try {
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0)
+                } catch (_: Throwable) { }
+                volSliderRef?.setProgressSilently(next)
+                HapticHelper.perform(context, HapticStyle.LIGHT)
+            }
+
+            ctrlRow.addView(ChevronGlyphView(context, up = true, tint = accent).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(24), 0.9f)
+                setOnClickListener { nudgeVolume(+1) }
+            })
+            ctrlRow.addView(ChevronGlyphView(context, up = false, tint = accent).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(24), 0.9f)
+                setOnClickListener { nudgeVolume(-1) }
+            })
+            audioBox.addView(ctrlRow)
             card.addView(audioBox)
         }
 
-        // --- 3. Samsung 3x4 Circular Icon-Only Quick Tools Grid ---
+        // --- 3. Compact Samsung 3x4 Circular Icon Grid ---
         val grid = GridLayout(context).apply {
             columnCount = 4
             layoutParams = LinearLayout.LayoutParams(
@@ -346,13 +307,13 @@ class QuickToolsOverlay(
         }
 
         val items = config.quickToolItems.take(16)
-        val tileSize = dp(52)
+        val tileSize = dp(43)
         for (item in items) {
             val active = isItemActive(item, audio, config)
             val wrapper = FrameLayout(context).apply {
                 layoutParams = GridLayout.LayoutParams().apply {
                     width = 0
-                    height = dp(60)
+                    height = dp(50)
                     columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
                 }
             }
@@ -368,7 +329,7 @@ class QuickToolsOverlay(
                 item,
                 if (active) Color.rgb(18, 22, 30) else accent
             ).apply {
-                layoutParams = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
+                layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
             }
             circle.addView(icon)
 
@@ -385,10 +346,9 @@ class QuickToolsOverlay(
                 if (shouldDismiss) dismiss()
                 onToolAction(item, false)
                 if (!shouldDismiss && isShowing) {
-                    // Refresh real hardware state shortly after Shizuku toggle fires
                     mainHandler.postDelayed({
                         if (isShowing) updateCircleVisual(isItemActive(item, audio, config))
-                    }, 380L)
+                    }, 360L)
                 }
             }
             circle.setOnLongClickListener {
@@ -404,8 +364,8 @@ class QuickToolsOverlay(
 
         val cardLp = FrameLayout.LayoutParams(cardWidth, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
             gravity = (if (side == EdgeSide.LEFT) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL
-            marginStart = dp(16)
-            marginEnd = dp(16)
+            marginStart = dp(14)
+            marginEnd = dp(14)
         }
         backdrop.addView(card, cardLp)
 
@@ -426,7 +386,7 @@ class QuickToolsOverlay(
         if (SafeWindowManager.addView(wm, backdrop, lp)) {
             rootView = backdrop
             backdrop.requestFocus()
-            card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(110L).start()
+            card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(105L).start()
         }
     }
 
@@ -460,6 +420,13 @@ class QuickToolsOverlay(
     private fun dp(value: Int): Int = (value * density).toInt()
 
     companion object {
+        /** Adjusts volume by ~10% of max volume per tap (minimum 1 step). */
+        fun computeSteppedVolume(current: Int, max: Int, direction: Int): Int {
+            val safeMax = max.coerceAtLeast(1)
+            val step = (safeMax * 0.10f).roundToInt().coerceAtLeast(1)
+            return (current + direction * step).coerceIn(0, safeMax)
+        }
+
         private val DISMISS_ON_CLICK = setOf(
             QuickToolItem.SCREENSHOT,
             QuickToolItem.LOCK_SCREEN,
@@ -478,14 +445,83 @@ class QuickToolsOverlay(
     }
 }
 
-/** Thick rounded pill slider matching Samsung OHO+ / One UI / HyperOS aesthetics. */
+private enum class SamsungGlyph {
+    SPEAKER, MEDIA_PREV, MEDIA_PLAY_PAUSE, MEDIA_NEXT
+}
+
+@SuppressLint("ViewConstructor")
+private class SamsungGlyphView(context: Context, private val glyph: SamsungGlyph, tint: Int) : View(context) {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = tint
+        style = Paint.Style.FILL
+    }
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = tint
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val path = Path()
+    private val oval = RectF()
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = minOf(width, height) * 0.42f
+        stroke.strokeWidth = (r * 0.22f).coerceAtLeast(2.2f)
+        path.reset()
+        when (glyph) {
+            SamsungGlyph.SPEAKER -> {
+                path.moveTo(cx - r * 0.72f, cy - r * 0.30f)
+                path.lineTo(cx - r * 0.32f, cy - r * 0.30f)
+                path.lineTo(cx + r * 0.14f, cy - r * 0.70f)
+                path.lineTo(cx + r * 0.14f, cy + r * 0.70f)
+                path.lineTo(cx - r * 0.32f, cy + r * 0.30f)
+                path.lineTo(cx - r * 0.72f, cy + r * 0.30f)
+                path.close()
+                canvas.drawPath(path, fill)
+                oval.set(cx + r * 0.16f, cy - r * 0.34f, cx + r * 0.52f, cy + r * 0.34f)
+                canvas.drawArc(oval, -55f, 110f, false, stroke)
+                oval.set(cx + r * 0.22f, cy - r * 0.62f, cx + r * 0.80f, cy + r * 0.62f)
+                canvas.drawArc(oval, -52f, 104f, false, stroke)
+            }
+            SamsungGlyph.MEDIA_PREV -> {
+                canvas.drawLine(cx - r * 0.50f, cy - r * 0.55f, cx - r * 0.50f, cy + r * 0.55f, stroke)
+                path.moveTo(cx + r * 0.55f, cy - r * 0.56f)
+                path.lineTo(cx - r * 0.22f, cy)
+                path.lineTo(cx + r * 0.55f, cy + r * 0.56f)
+                path.close()
+                canvas.drawPath(path, fill)
+            }
+            SamsungGlyph.MEDIA_PLAY_PAUSE -> {
+                // Solid play triangle + subtle pause bar pair
+                path.moveTo(cx - r * 0.48f, cy - r * 0.62f)
+                path.lineTo(cx + r * 0.58f, cy)
+                path.lineTo(cx - r * 0.48f, cy + r * 0.62f)
+                path.close()
+                canvas.drawPath(path, fill)
+            }
+            SamsungGlyph.MEDIA_NEXT -> {
+                path.moveTo(cx - r * 0.55f, cy - r * 0.56f)
+                path.lineTo(cx + r * 0.22f, cy)
+                path.lineTo(cx - r * 0.55f, cy + r * 0.56f)
+                path.close()
+                canvas.drawPath(path, fill)
+                canvas.drawLine(cx + r * 0.50f, cy - r * 0.55f, cx + r * 0.50f, cy + r * 0.55f, stroke)
+            }
+        }
+    }
+}
+
+/** Thick rounded pill slider matching Samsung OHO+ / One UI aesthetics. */
 @SuppressLint("ViewConstructor")
 private class PillSliderView(
     context: Context,
     private val max: Int,
     initialProgress: Int,
-    private val activeColor: Int,
-    private val trackColor: Int,
+    activeColor: Int,
+    trackColor: Int,
     private val onProgressChanged: (Int) -> Unit
 ) : View(context) {
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = trackColor }
@@ -493,6 +529,14 @@ private class PillSliderView(
     private val rect = RectF()
     private val fillRect = RectF()
     private var progress = initialProgress.coerceIn(0, max.coerceAtLeast(1))
+
+    fun setProgressSilently(value: Int) {
+        val next = value.coerceIn(0, max.coerceAtLeast(1))
+        if (next != progress) {
+            progress = next
+            invalidate()
+        }
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -514,7 +558,7 @@ private class PillSliderView(
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 val pct = (event.x / width.toFloat()).coerceIn(0f, 1f)
-                val next = (pct * max).toInt()
+                val next = (pct * max).roundToInt()
                 if (next != progress) {
                     progress = next
                     invalidate()
@@ -544,17 +588,15 @@ private class SunGlyphView(context: Context, tint: Int) : View(context) {
         val cx = width / 2f
         val cy = height / 2f
         val r = minOf(width, height) * 0.24f
-        s.strokeWidth = r * 0.34f
+        s.strokeWidth = r * 0.36f
         canvas.drawCircle(cx, cy, r, p)
         for (i in 0 until 8) {
             val a = Math.toRadians(i * 45.0)
-            val r1 = r * 1.48f
-            val r2 = r * 1.92f
             canvas.drawLine(
-                cx + (kotlin.math.cos(a) * r1).toFloat(),
-                cy + (kotlin.math.sin(a) * r1).toFloat(),
-                cx + (kotlin.math.cos(a) * r2).toFloat(),
-                cy + (kotlin.math.sin(a) * r2).toFloat(),
+                cx + (cos(a) * r * 1.48f).toFloat(),
+                cy + (sin(a) * r * 1.48f).toFloat(),
+                cx + (cos(a) * r * 1.92f).toFloat(),
+                cy + (sin(a) * r * 1.92f).toFloat(),
                 s
             )
         }
@@ -576,7 +618,7 @@ private class ChevronGlyphView(context: Context, private val up: Boolean, tint: 
         val cx = width / 2f
         val cy = height / 2f
         val r = minOf(width, height) * 0.26f
-        paint.strokeWidth = (r * 0.3f).coerceAtLeast(2.4f)
+        paint.strokeWidth = (r * 0.32f).coerceAtLeast(2.4f)
         path.reset()
         if (up) {
             path.moveTo(cx - r, cy + r * 0.4f)
@@ -604,6 +646,7 @@ internal class MiniActionIconView(
     }
 }
 
+/** Crisp Samsung OHO+-matched vector glyphs for the 12 circular Quick Tools tiles. */
 @SuppressLint("ViewConstructor")
 private class QuickToolBadgeIconView(
     context: Context,
@@ -636,61 +679,113 @@ private class QuickToolBadgeIconView(
         super.onDraw(canvas)
         val cx = width / 2f
         val cy = height / 2f
-        val r = minOf(width, height) * 0.44f
-        paint.strokeWidth = (r * 0.19f).coerceAtLeast(2.3f)
+        val r = minOf(width, height) * 0.45f
+        paint.strokeWidth = (r * 0.20f).coerceAtLeast(2.3f)
+        path.reset()
         when (item) {
             QuickToolItem.WIFI_PANEL -> {
-                for (scale in floatArrayOf(0.92f, 0.58f)) {
+                for (scale in floatArrayOf(0.95f, 0.62f)) {
                     val rr = r * scale
-                    oval.set(cx - rr, cy - rr * 0.65f, cx + rr, cy + rr * 1.35f)
-                    canvas.drawArc(oval, -140f, 100f, false, paint)
+                    oval.set(cx - rr, cy - rr * 0.62f, cx + rr, cy + rr * 1.38f)
+                    canvas.drawArc(oval, -138f, 96f, false, paint)
                 }
-                canvas.drawCircle(cx, cy + r * 0.52f, r * 0.15f, fillPaint)
-            }
-            QuickToolItem.BLUETOOTH_PANEL -> {
-                path.reset()
-                path.moveTo(cx - r * 0.4f, cy - r * 0.32f)
-                path.lineTo(cx + r * 0.4f, cy + r * 0.32f)
-                path.lineTo(cx, cy + r * 0.72f)
-                path.lineTo(cx, cy - r * 0.72f)
-                path.lineTo(cx + r * 0.4f, cy - r * 0.32f)
-                path.lineTo(cx - r * 0.4f, cy + r * 0.32f)
-                canvas.drawPath(path, paint)
+                canvas.drawCircle(cx, cy + r * 0.56f, r * 0.16f, fillPaint)
             }
             QuickToolItem.MOBILE_DATA_PANEL -> {
-                // Up & Down arrows matching Samsung Quick Tools
                 val dx = r * 0.34f
-                canvas.drawLine(cx - dx, cy - r * 0.55f, cx - dx, cy + r * 0.55f, paint)
-                path.reset()
+                canvas.drawLine(cx - dx, cy - r * 0.56f, cx - dx, cy + r * 0.56f, paint)
                 path.moveTo(cx - dx - r * 0.28f, cy + r * 0.22f)
                 path.lineTo(cx - dx, cy + r * 0.58f)
                 path.lineTo(cx - dx + r * 0.28f, cy + r * 0.22f)
                 canvas.drawPath(path, paint)
 
-                canvas.drawLine(cx + dx, cy + r * 0.55f, cx + dx, cy - r * 0.55f, paint)
                 path.reset()
+                canvas.drawLine(cx + dx, cy + r * 0.56f, cx + dx, cy - r * 0.56f, paint)
                 path.moveTo(cx + dx - r * 0.28f, cy - r * 0.22f)
                 path.lineTo(cx + dx, cy - r * 0.58f)
                 path.lineTo(cx + dx + r * 0.28f, cy - r * 0.22f)
                 canvas.drawPath(path, paint)
             }
-            QuickToolItem.NFC_PANEL -> {
-                oval.set(cx - r * 0.6f, cy - r * 0.68f, cx + r * 0.6f, cy + r * 0.68f)
+            QuickToolItem.SOUND_MODE -> {
+                path.moveTo(cx - r * 0.72f, cy - r * 0.28f)
+                path.lineTo(cx - r * 0.32f, cy - r * 0.28f)
+                path.lineTo(cx + r * 0.12f, cy - r * 0.68f)
+                path.lineTo(cx + r * 0.12f, cy + r * 0.68f)
+                path.lineTo(cx - r * 0.32f, cy + r * 0.28f)
+                path.lineTo(cx - r * 0.72f, cy + r * 0.28f)
+                path.close()
+                canvas.drawPath(path, fillPaint)
+                oval.set(cx + r * 0.14f, cy - r * 0.35f, cx + r * 0.54f, cy + r * 0.35f)
+                canvas.drawArc(oval, -52f, 104f, false, paint)
+                oval.set(cx + r * 0.18f, cy - r * 0.62f, cx + r * 0.80f, cy + r * 0.62f)
+                canvas.drawArc(oval, -50f, 100f, false, paint)
+            }
+            QuickToolItem.BLUETOOTH_PANEL -> {
+                path.moveTo(cx - r * 0.38f, cy - r * 0.32f)
+                path.lineTo(cx + r * 0.40f, cy + r * 0.32f)
+                path.lineTo(cx, cy + r * 0.74f)
+                path.lineTo(cx, cy - r * 0.74f)
+                path.lineTo(cx + r * 0.40f, cy - r * 0.32f)
+                path.lineTo(cx - r * 0.38f, cy + r * 0.32f)
+                canvas.drawPath(path, paint)
+            }
+            QuickToolItem.FLASHLIGHT -> {
+                // Solid Samsung-style flashlight torch silhouette
+                oval.set(cx - r * 0.42f, cy - r * 0.80f, cx + r * 0.42f, cy - r * 0.46f)
+                canvas.drawRoundRect(oval, r * 0.10f, r * 0.10f, fillPaint)
+                path.moveTo(cx - r * 0.40f, cy - r * 0.40f)
+                path.lineTo(cx + r * 0.40f, cy - r * 0.40f)
+                path.lineTo(cx + r * 0.22f, cy - r * 0.08f)
+                path.lineTo(cx + r * 0.22f, cy + r * 0.72f)
+                path.lineTo(cx - r * 0.22f, cy + r * 0.72f)
+                path.lineTo(cx - r * 0.22f, cy - r * 0.08f)
+                path.close()
+                canvas.drawPath(path, fillPaint)
+            }
+            QuickToolItem.SCREENSHOT -> {
+                // 4 corner crop brackets (Samsung Smart Capture / Screenshot)
+                val s = r * 0.72f
+                val arm = r * 0.34f
+                // Top-left
+                path.moveTo(cx - s, cy - s + arm); path.lineTo(cx - s, cy - s); path.lineTo(cx - s + arm, cy - s)
+                // Top-right
+                path.moveTo(cx + s - arm, cy - s); path.lineTo(cx + s, cy - s); path.lineTo(cx + s, cy - s + arm)
+                // Bottom-right
+                path.moveTo(cx + s, cy + s - arm); path.lineTo(cx + s, cy + s); path.lineTo(cx + s - arm, cy + s)
+                // Bottom-left
+                path.moveTo(cx - s + arm, cy + s); path.lineTo(cx - s, cy + s); path.lineTo(cx - s, cy + s - arm)
+                canvas.drawPath(path, paint)
+                oval.set(cx - r * 0.32f, cy - r * 0.22f, cx + r * 0.32f, cy + r * 0.22f)
+                canvas.drawRoundRect(oval, r * 0.08f, r * 0.08f, fillPaint)
+            }
+            QuickToolItem.AUTO_ROTATE -> {
+                // Portrait phone with small inner L-tick (matching Samsung Rotate tile)
+                oval.set(cx - r * 0.48f, cy - r * 0.74f, cx + r * 0.48f, cy + r * 0.74f)
                 canvas.drawRoundRect(oval, r * 0.16f, r * 0.16f, paint)
-                for (scale in floatArrayOf(0.45f, 0.22f)) {
+                canvas.drawLine(cx - r * 0.06f, cy - r * 0.24f, cx - r * 0.06f, cy + r * 0.16f, paint)
+                canvas.drawLine(cx - r * 0.06f, cy + r * 0.16f, cx + r * 0.22f, cy + r * 0.16f, paint)
+            }
+            QuickToolItem.LOCK_SCREEN -> {
+                // Phone frame with solid padlock inside (exact Samsung style)
+                oval.set(cx - r * 0.48f, cy - r * 0.76f, cx + r * 0.48f, cy + r * 0.76f)
+                canvas.drawRoundRect(oval, r * 0.16f, r * 0.16f, paint)
+                oval.set(cx - r * 0.22f, cy - r * 0.06f, cx + r * 0.22f, cy + r * 0.30f)
+                canvas.drawRoundRect(oval, r * 0.06f, r * 0.06f, fillPaint)
+                oval.set(cx - r * 0.14f, cy - r * 0.32f, cx + r * 0.14f, cy - r * 0.02f)
+                canvas.drawArc(oval, 180f, 180f, false, paint)
+            }
+            QuickToolItem.NFC_PANEL -> {
+                oval.set(cx - r * 0.56f, cy - r * 0.72f, cx + r * 0.56f, cy + r * 0.72f)
+                canvas.drawRoundRect(oval, r * 0.16f, r * 0.16f, paint)
+                for (scale in floatArrayOf(0.46f, 0.22f)) {
                     val rr = r * scale
                     oval.set(cx - rr, cy - rr, cx + rr, cy + rr)
-                    canvas.drawArc(oval, -50f, 100f, false, paint)
+                    canvas.drawArc(oval, -52f, 104f, false, paint)
                 }
             }
             else -> {
                 val mapped = when (item) {
-                    QuickToolItem.FLASHLIGHT -> ActionType.FLASHLIGHT
-                    QuickToolItem.AUTO_ROTATE -> ActionType.TOGGLE_AUTO_ROTATE
                     QuickToolItem.DND -> ActionType.TOGGLE_DND
-                    QuickToolItem.SOUND_MODE -> ActionType.VOLUME_PANEL
-                    QuickToolItem.SCREENSHOT -> ActionType.SCREENSHOT
-                    QuickToolItem.LOCK_SCREEN -> ActionType.LOCK_SCREEN
                     QuickToolItem.SPLIT_SCREEN -> ActionType.SPLIT_SCREEN
                     QuickToolItem.NOTIFICATIONS -> ActionType.NOTIFICATIONS
                     QuickToolItem.QUICK_SETTINGS -> ActionType.QUICK_SETTINGS

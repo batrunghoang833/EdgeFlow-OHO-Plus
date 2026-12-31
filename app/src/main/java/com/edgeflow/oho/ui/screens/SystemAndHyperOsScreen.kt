@@ -1,6 +1,10 @@
 package com.edgeflow.oho.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.edgeflow.oho.core.compat.AppCatalog
 import com.edgeflow.oho.core.compat.HyperOsHelper
+import com.edgeflow.oho.core.compat.SecureSettingsHelper
 import com.edgeflow.oho.core.compat.ShizukuHelper
 import com.edgeflow.oho.core.compat.ShizukuStatus
 import com.edgeflow.oho.core.model.*
@@ -40,6 +45,7 @@ fun SystemAndHyperOsScreen(
     overlayEnabled: Boolean,
     batteryIgnored: Boolean,
     writeSettingsOk: Boolean,
+    secureSettingsOk: Boolean,
     dndOk: Boolean,
     notifOk: Boolean,
     shizukuStatus: ShizukuStatus,
@@ -115,15 +121,75 @@ fun SystemAndHyperOsScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Shizuku & Bank / VNeID Safe Mode Card (New in v2.0)
-        SectionCard(title = if (strings.isVi) "Shizuku & Chế độ Ngân hàng / VNeID (v2)" else "Shizuku & Bank / VNeID Mode (v2)") {
+        // Recommended VNeID / Bank Mode Card (WRITE_SECURE_SETTINGS — zero background Shizuku, zero CA-E010!)
+        SectionCard(
+            title = if (strings.isVi) "VNeID / Ngân hàng (Khuyên dùng · Không lỗi CA-E010)" else "Bank / VNeID Mode (Recommended · Zero ADB)"
+        ) {
             CheckActionItem(
-                title = if (strings.isVi) "Shizuku (bật/tắt Wi-Fi, 4G/5G, BT, NFC trực tiếp)" else "Shizuku (direct Wi-Fi/4G/BT/NFC toggles)",
+                title = "WRITE_SECURE_SETTINGS",
+                subtitle = if (secureSettingsOk) {
+                    if (strings.isVi) "Đã cấp! Có thể tắt sạch ADB / Tùy chọn nhà phát triển và gỡ Shizuku."
+                    else "Granted! Turn off ADB & Developer Options safely."
+                } else {
+                    if (strings.isVi) "Cắm laptop chạy lệnh dưới đây đúng 1 lần duy nhất → sau đó TẮT ADB & Tùy chọn nhà phát triển."
+                    else "Run the ADB command once from PC → then turn OFF ADB & Developer Options."
+                },
+                granted = secureSettingsOk,
+                actionLabel = if (strings.isVi) "Copy lệnh" else "Copy cmd",
+                onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("ADB command", SecureSettingsHelper.GRANT_COMMAND))
+                    Toast.makeText(
+                        context,
+                        if (strings.isVi) "Đã copy lệnh ADB!" else "Copied ADB command!",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(10.dp)
+            ) {
+                Text(
+                    SecureSettingsHelper.GRANT_COMMAND,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            OutlinedButton(
+                onClick = { showBankPicker = true },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) {
+                Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (strings.isVi) "App Ngân hàng / VNeID tự tắt Trợ năng (${config.bankPackages.size})"
+                    else "Bank / VNeID auto-disable list (${config.bankPackages.size})"
+                )
+            }
+            Text(
+                if (strings.isVi)
+                    "Cách dùng: (1) Trước khi mở VNeID/MB Bank, bấm nút Khiên hoặc mở từ Quick Launcher để tắt thật Trợ năng. (2) Dùng xong kéo Control Center bấm 1 chạm ô EdgeFlow để tự bật lại (không cần Shizuku, không bị lỗi CA-E010)."
+                else
+                    "Tap the Shield button (or launch a listed app from Quick Launcher) to disable Accessibility cleanly. Tap the Control Center tile afterward to restore instantly.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+        }
+
+        // Optional Shizuku card (for users who still want direct Wi-Fi/4G/BT toggles without VNeID)
+        SectionCard(title = if (strings.isVi) "Shizuku (Tùy chọn phụ)" else "Shizuku (Optional)") {
+            CheckActionItem(
+                title = if (strings.isVi) "Gạt thẳng Wi-Fi / 4G / BT trên Quick Tools" else "Direct Wi-Fi / 4G / BT toggles",
                 subtitle = when {
-                    shizukuStatus.ready -> if (strings.isVi) "Đã kết nối! Nút trên Quick Tools sẽ bật/tắt trực tiếp." else "Connected! Quick Tools toggles directly."
-                    shizukuStatus.running -> if (strings.isVi) "Shizuku đang chạy — bấm Cấp quyền để kích hoạt." else "Shizuku running — tap Grant to authorize."
-                    shizukuStatus.installed -> if (strings.isVi) "Đã cài Shizuku — mở app Shizuku bật qua Gỡ lỗi không dây." else "Installed — open Shizuku & start via Wireless Debugging."
-                    else -> if (strings.isVi) "Tùy chọn: cài Shizuku (không cần Root) để bật/tắt trực tiếp và tự bật lại sau khi thoát VNeID/MB Bank." else "Optional: install Shizuku (no root) for direct toggles & 1-tap restore after Bank Mode."
+                    shizukuStatus.ready -> if (strings.isVi) "Đang kết nối. Lưu ý: VNeID có thể báo CA-E010 khi đang bật Gỡ lỗi không dây." else "Connected (note: VNeID blocks active Wireless Debugging)."
+                    else -> if (strings.isVi) "Không bắt buộc. Khi không bật Shizuku, nút Wi-Fi / 4G sẽ mở bảng panel mini gọn dưới ngón cái." else "Optional. Without Shizuku, Wi-Fi / 4G opens the compact system panel."
                 },
                 granted = shizukuStatus.ready,
                 actionLabel = if (shizukuStatus.running) strings.grant else strings.openSettings,
@@ -135,26 +201,6 @@ fun SystemAndHyperOsScreen(
                         HyperOsHelper.openShizukuApp(context)
                     }
                 }
-            )
-            OutlinedButton(
-                onClick = { showBankPicker = true },
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-            ) {
-                Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (strings.isVi) "App Ngân hàng / VNeID tự tắt Trợ năng (${config.bankPackages.size})"
-                    else "Bank / VNeID auto-disable list (${config.bankPackages.size})"
-                )
-            }
-            Text(
-                if (strings.isVi)
-                    "Khi mở app trong danh sách từ Quick Launcher (hoặc bấm nút Khiên trên Quick Tools), EdgeFlow gọi disableSelf() tắt thật Trợ năng để vào VNeID/MB Bank an toàn. Dùng xong bấm ô EdgeFlow trên Control Center để bật lại 1 chạm."
-                else
-                    "Launching a listed app from Quick Launcher (or tapping the Shield button) calls disableSelf() cleanly. Tap the Control Center tile afterward to restore.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp)
             )
         }
 
