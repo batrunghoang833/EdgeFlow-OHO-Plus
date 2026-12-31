@@ -1,0 +1,221 @@
+package com.edgeflow.oho.ui
+
+import android.Manifest
+import android.os.Build
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.edgeflow.oho.EdgeFlowApp
+import com.edgeflow.oho.core.compat.HyperOsHelper
+import com.edgeflow.oho.core.compat.PermissionChecker
+import com.edgeflow.oho.service.KeepAliveService
+import com.edgeflow.oho.ui.i18n.AppStrings
+import com.edgeflow.oho.ui.screens.*
+import com.edgeflow.oho.ui.theme.EdgeFlowTheme
+
+private enum class MainTab(val icon: ImageVector) {
+    HOME(Icons.Rounded.Home),
+    HANDLES(Icons.Rounded.Swipe),
+    TOOLS(Icons.Rounded.Widgets),
+    STYLE(Icons.Rounded.Palette),
+    SYSTEM(Icons.Rounded.Settings)
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        val app = EdgeFlowApp.from(this)
+
+        setContent {
+            val config by app.repository.config.collectAsStateWithLifecycle()
+            val logs by app.repository.logs.collectAsStateWithLifecycle()
+            val strings = remember(config.language) { AppStrings.resolve(config.language) }
+            val context = LocalContext.current
+
+            var currentTab by remember { mutableStateOf(MainTab.HOME) }
+            var selectedHandleId by remember { mutableStateOf("right_main") }
+
+            // Re-check permissions on every ON_RESUME so granting in Settings updates immediately
+            var a11yEnabled by remember { mutableStateOf(PermissionChecker.isAccessibilityEnabled(context)) }
+            var overlayEnabled by remember { mutableStateOf(PermissionChecker.canDrawOverlays(context)) }
+            var batteryIgnored by remember { mutableStateOf(PermissionChecker.isIgnoringBatteryOptimizations(context)) }
+            var writeSettingsOk by remember { mutableStateOf(PermissionChecker.canWriteSettings(context)) }
+            var dndOk by remember { mutableStateOf(PermissionChecker.hasDndPolicyAccess(context)) }
+            var notifOk by remember { mutableStateOf(PermissionChecker.hasNotificationPermission(context)) }
+
+            fun refreshPermissions() {
+                a11yEnabled = PermissionChecker.isAccessibilityEnabled(context)
+                overlayEnabled = PermissionChecker.canDrawOverlays(context)
+                batteryIgnored = PermissionChecker.isIgnoringBatteryOptimizations(context)
+                writeSettingsOk = PermissionChecker.canWriteSettings(context)
+                dndOk = PermissionChecker.hasDndPolicyAccess(context)
+                notifOk = PermissionChecker.hasNotificationPermission(context)
+                KeepAliveService.sync(context, app.repository.config.value)
+            }
+
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner) {
+                val obs = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) refreshPermissions()
+                }
+                lifecycleOwner.lifecycle.addObserver(obs)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+            }
+
+            val notifLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { refreshPermissions() }
+
+            val exportLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("application/json")
+            ) { uri ->
+                if (uri != null) {
+                    try {
+                        contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(app.repository.exportJson().toByteArray(Charsets.UTF_8))
+                        }
+                        Toast.makeText(context, strings.exportOk, Toast.LENGTH_SHORT).show()
+                    } catch (_: Throwable) {
+                        Toast.makeText(context, strings.importFail, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
+            val importLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    try {
+                        val content = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        val ok = content != null && app.repository.importJson(content)
+                        Toast.makeText(
+                            context,
+                            if (ok) strings.importOk else strings.importFail,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } catch (_: Throwable) {
+                        Toast.makeText(context, strings.importFail, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
+            EdgeFlowTheme(themeMode = config.themeMode) {
+                Scaffold(
+                    bottomBar = {
+                        NavigationBar {
+                            MainTab.entries.forEach { tab ->
+                                val label = when (tab) {
+                                    MainTab.HOME -> strings.tabHome
+                                    MainTab.HANDLES -> strings.tabHandles
+                                    MainTab.TOOLS -> strings.tabTools
+                                    MainTab.STYLE -> strings.tabStyle
+                                    MainTab.SYSTEM -> strings.tabMore
+                                }
+                                NavigationBarItem(
+                                    selected = currentTab == tab,
+                                    onClick = { currentTab = tab },
+                                    icon = { Icon(tab.icon, contentDescription = label) },
+                                    label = { Text(label, maxLines = 1) }
+                                )
+                            }
+                        }
+                    }
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    ) {
+                        when (currentTab) {
+                            MainTab.HOME -> HomeScreen(
+                                config = config,
+                                strings = strings,
+                                a11yEnabled = a11yEnabled,
+                                overlayEnabled = overlayEnabled,
+                                batteryIgnored = batteryIgnored,
+                                onToggleMaster = { on ->
+                                    app.repository.update { it.copy(masterEnabled = on, paused = false) }
+                                    KeepAliveService.sync(context, app.repository.config.value)
+                                },
+                                onTogglePause = {
+                                    app.repository.update { it.copy(paused = !it.paused) }
+                                    KeepAliveService.sync(context, app.repository.config.value)
+                                },
+                                onOpenAccessibility = { HyperOsHelper.openAccessibilitySettings(context) },
+                                onOpenHyperOsGuide = { currentTab = MainTab.SYSTEM },
+                                onSelectHandle = { handle ->
+                                    selectedHandleId = handle.id
+                                    currentTab = MainTab.HANDLES
+                                }
+                            )
+                            MainTab.HANDLES -> HandleEditorScreen(
+                                config = config,
+                                strings = strings,
+                                appCatalog = app.appCatalog,
+                                selectedHandleId = selectedHandleId,
+                                onSelectHandleId = { selectedHandleId = it },
+                                onUpdateConfig = { app.repository.update(it) }
+                            )
+                            MainTab.TOOLS -> ToolsConfigScreen(
+                                config = config,
+                                strings = strings,
+                                appCatalog = app.appCatalog,
+                                onUpdateConfig = { app.repository.update(it) }
+                            )
+                            MainTab.STYLE -> StyleFeedbackScreen(
+                                config = config,
+                                strings = strings,
+                                onUpdateConfig = { app.repository.update(it) }
+                            )
+                            MainTab.SYSTEM -> SystemAndHyperOsScreen(
+                                config = config,
+                                strings = strings,
+                                appCatalog = app.appCatalog,
+                                logs = logs,
+                                a11yEnabled = a11yEnabled,
+                                overlayEnabled = overlayEnabled,
+                                batteryIgnored = batteryIgnored,
+                                writeSettingsOk = writeSettingsOk,
+                                dndOk = dndOk,
+                                notifOk = notifOk,
+                                onRequestNotifPermission = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                },
+                                onUpdateConfig = { app.repository.update(it) },
+                                onExportJson = { exportLauncher.launch("edgeflow-oho-backup.json") },
+                                onImportJson = { importLauncher.launch(arrayOf("application/json", "text/*")) },
+                                onResetDefaults = {
+                                    app.repository.resetToDefaults()
+                                    Toast.makeText(context, strings.resetOk, Toast.LENGTH_SHORT).show()
+                                },
+                                onClearLogs = { app.repository.clearLogs() }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

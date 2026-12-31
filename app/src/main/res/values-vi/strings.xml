@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EdgeFlow OHO+</string>
+    <string name="accessibility_service_label">Cử chỉ EdgeFlow OHO+</string>
+    <string name="accessibility_service_description">Cung cấp cử chỉ vuốt cạnh dùng một tay mượt mà (Quay lại, Home, Đa nhiệm, Quick Tools, Task Switcher, Touchpad ảo, Quick Launcher, Pie Menu) tương tự Samsung One Hand Operation+.</string>
+    <string name="tile_label">EdgeFlow OHO+</string>
+    <string name="tile_active">Đang bật</string>
+    <string name="tile_paused">Tạm dừng</string>
+    <string name="notif_channel_name">Dịch vụ EdgeFlow</string>
+    <string name="notif_channel_desc">Thông báo nhẹ giúp giữ dịch vụ ổn định trên HyperOS và tạm dừng/bật nhanh.</string>
+    <string name="notif_title_active">EdgeFlow OHO+ đang hoạt động</string>
+    <string name="notif_title_paused">EdgeFlow OHO+ đang tạm dừng</string>
+    <string name="notif_text_active">Cử chỉ cạnh sẵn sàng. Chạm để tùy chỉnh.</string>
+    <string name="notif_text_paused">Đã tạm tắt cử chỉ. Chạm Tiếp tục để bật lại.</string>
+    <string name="notif_action_pause">Tạm dừng</string>
+    <string name="notif_action_resume">Tiếp tục</string>
+</resources>

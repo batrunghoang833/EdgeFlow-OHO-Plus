@@ -1,0 +1,643 @@
+package com.edgeflow.oho.ui.components
+
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.drawable.Drawable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.edgeflow.oho.core.compat.AppCatalog
+import com.edgeflow.oho.core.compat.InstalledAppInfo
+import com.edgeflow.oho.core.model.ActionCategory
+import com.edgeflow.oho.core.model.ActionType
+import com.edgeflow.oho.core.model.EdgeSide
+import com.edgeflow.oho.core.model.GestureBinding
+import com.edgeflow.oho.core.model.HandleConfig
+import com.edgeflow.oho.ui.i18n.AppStrings
+import kotlin.math.roundToInt
+
+val PresetAccentColors = listOf(
+    0xFF4FC3F7L, // Sky Cyan (OHO+ signature)
+    0xFF38BDF8L, // Bright Blue
+    0xFF818CF8L, // Indigo
+    0xFFA78BFAL, // Violet
+    0xFF4ADE80L, // Emerald
+    0xFF2DD4BFL, // Teal
+    0xFFFBBF24L, // Amber
+    0xFFFB7185L, // Rose
+    0xFFFFFFFFL, // Pure White
+    0xFF94A3B8L  // Slate
+)
+
+@Composable
+fun SectionCard(
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        tonalElevation = 1.dp,
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            if (title != null) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+fun LabeledSlider(
+    label: String,
+    value: Float,
+    valueText: String,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    steps: Int = 0
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                valueText,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = range,
+            steps = steps
+        )
+    }
+}
+
+@Composable
+fun SwitchRow(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+fun ColorPaletteRow(
+    label: String,
+    selectedArgb: Long,
+    onSelect: (Long) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 8.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(PresetAccentColors) { argb ->
+                val selected = argb == selectedArgb
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color(argb))
+                        .border(
+                            width = if (selected) 2.5.dp else 1.dp,
+                            color = if (selected) MaterialTheme.colorScheme.onBackground else Color.Gray.copy(0.45f),
+                            shape = CircleShape
+                        )
+                        .clickable { onSelect(argb) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (selected) {
+                        val checkTint = if (argb == 0xFFFFFFFFL || argb == 0xFFFBBF24L) Color.Black else Color.White
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = checkTint,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Interactive miniature phone preview showing all enabled left/right edge handles in real time.
+ */
+@Composable
+fun PhoneHandlePreview(
+    handles: List<HandleConfig>,
+    selectedHandleId: String? = null,
+    onSelectHandle: (HandleConfig) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(224.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        val frameColor = MaterialTheme.colorScheme.outline
+        val screenColor = MaterialTheme.colorScheme.background
+        Box(
+            modifier = Modifier
+                .width(122.dp)
+                .height(216.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(screenColor)
+                .border(2.5.dp, frameColor, RoundedCornerShape(22.dp))
+        ) {
+            // Punch-hole camera dot
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 7.dp)
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(frameColor)
+            )
+            // Bottom gesture pill hint
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 6.dp)
+                    .width(42.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(frameColor.copy(alpha = 0.7f))
+            )
+
+            val selectedOutlineColor = MaterialTheme.colorScheme.primary
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val inset = 3.5.dp.toPx()
+                val vInset = 18.dp.toPx()
+                val usableH = (h - vInset * 2f).coerceAtLeast(40f)
+                for (handle in handles) {
+                    if (!handle.enabled) continue
+                    val pillH = (usableH * (handle.heightPercent / 100f)).coerceIn(20.dp.toPx(), usableH * 0.92f)
+                    val cy = (vInset + usableH * (handle.positionPercent / 100f))
+                        .coerceIn(vInset + pillH / 2f, h - vInset - pillH / 2f)
+                    val pillW = (handle.widthDp * 0.45f).dp.toPx().coerceIn(5.dp.toPx(), 10.dp.toPx())
+                    val x = if (handle.side == EdgeSide.LEFT) inset else w - inset - pillW
+                    val alpha = if (handle.opacityPercent == 0) 0.35f else (handle.opacityPercent / 100f).coerceIn(0.62f, 1f)
+                    val baseColor = Color(handle.colorArgb).copy(alpha = alpha)
+                    drawRoundRect(
+                        color = baseColor,
+                        topLeft = Offset(x, cy - pillH / 2f),
+                        size = Size(pillW, pillH),
+                        cornerRadius = CornerRadius(pillW / 2f, pillW / 2f)
+                    )
+                    if (handle.id == selectedHandleId) {
+                        drawRoundRect(
+                            color = selectedOutlineColor,
+                            topLeft = Offset(x - 1.5.dp.toPx(), cy - pillH / 2f - 1.5.dp.toPx()),
+                            size = Size(pillW + 3.dp.toPx(), pillH + 3.dp.toPx()),
+                            cornerRadius = CornerRadius(pillW, pillW),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx())
+                        )
+                    }
+                }
+            }
+
+            // Invisible touch targets for tapping handles in preview
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val maxH = maxHeight
+                for (handle in handles) {
+                    if (!handle.enabled) continue
+                    val hDp = (maxH * (handle.heightPercent / 100f)).coerceIn(22.dp, maxH * 0.88f)
+                    val yDp = (maxH * (handle.positionPercent / 100f) - hDp / 2f).coerceIn(0.dp, maxH - hDp)
+                    Box(
+                        modifier = Modifier
+                            .offset(y = yDp)
+                            .align(if (handle.side == EdgeSide.LEFT) Alignment.TopStart else Alignment.TopEnd)
+                            .width(26.dp)
+                            .height(hDp)
+                            .clickable { onSelectHandle(handle) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ActionPickerDialog(
+    strings: AppStrings,
+    appCatalog: AppCatalog,
+    currentBinding: GestureBinding,
+    onDismiss: () -> Unit,
+    onPicked: (GestureBinding) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf<ActionCategory?>(null) }
+    var showAppPicker by remember { mutableStateOf(false) }
+    var showUrlInput by remember { mutableStateOf(false) }
+
+    if (showAppPicker) {
+        SingleAppPickerDialog(
+            strings = strings,
+            appCatalog = appCatalog,
+            onDismiss = { showAppPicker = false },
+            onPick = { pkg, label ->
+                onPicked(GestureBinding(ActionType.LAUNCH_APP, appPackage = pkg, customLabel = label))
+            }
+        )
+        return
+    }
+
+    if (showUrlInput) {
+        var urlText by remember { mutableStateOf(currentBinding.url.ifBlank { "https://" }) }
+        AlertDialog(
+            onDismissRequest = { showUrlInput = false },
+            title = { Text(strings.enterUrlTitle) },
+            text = {
+                OutlinedTextField(
+                    value = urlText,
+                    onValueChange = { urlText = it },
+                    singleLine = true,
+                    placeholder = { Text("https://example.com") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val trimmed = urlText.trim()
+                    if (trimmed.isNotEmpty()) {
+                        onPicked(GestureBinding(ActionType.OPEN_URL, url = trimmed))
+                    }
+                }) { Text(strings.save) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUrlInput = false }) { Text(strings.cancel) }
+            }
+        )
+        return
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .fillMaxHeight(0.84f),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        strings.pickActionTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = strings.cancel)
+                    }
+                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text(strings.searchHint) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 10.dp)
+                ) {
+                    item {
+                        FilterChip(
+                            selected = selectedCategory == null,
+                            onClick = { selectedCategory = null },
+                            label = { Text(strings.allFilter) }
+                        )
+                    }
+                    items(ActionCategory.entries) { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = cat },
+                            label = { Text(strings.categoryLabel(cat)) }
+                        )
+                    }
+                }
+
+                val q = query.trim().lowercase()
+                val filtered = remember(q, selectedCategory, strings) {
+                    ActionType.entries.filter { act ->
+                        (selectedCategory == null || act.category == selectedCategory) &&
+                            (q.isEmpty() || strings.actionLabel(act).lowercase().contains(q) || act.name.lowercase().contains(q))
+                    }
+                }
+
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(filtered) { action ->
+                        val isSelected = action == currentBinding.action
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.background.copy(alpha = 0.6f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    when (action) {
+                                        ActionType.LAUNCH_APP -> showAppPicker = true
+                                        ActionType.OPEN_URL -> showUrlInput = true
+                                        else -> onPicked(GestureBinding(action))
+                                    }
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        strings.actionLabel(action),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                    Text(
+                                        strings.categoryLabel(action.category),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (isSelected) {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SingleAppPickerDialog(
+    strings: AppStrings,
+    appCatalog: AppCatalog,
+    onDismiss: () -> Unit,
+    onPick: (String, String) -> Unit
+) {
+    var apps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var query by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        apps = appCatalog.getLaunchableApps()
+        loading = false
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.84f),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(strings.pickAppTitle, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = null) }
+                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text(strings.searchHint) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                )
+                if (loading) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                } else {
+                    val q = query.trim().lowercase()
+                    val filtered = remember(apps, q) {
+                        apps.filter { q.isEmpty() || it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
+                    }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(filtered, key = { it.packageName }) { app ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onPick(app.packageName, app.label) }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AppIconImage(appCatalog, app.packageName, modifier = Modifier.size(36.dp))
+                                Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
+                                    Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                    Text(app.packageName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MultiAppPickerDialog(
+    title: String,
+    strings: AppStrings,
+    appCatalog: AppCatalog,
+    initialSelected: List<String>,
+    showGameFilter: Boolean = false,
+    onDismiss: () -> Unit,
+    onSave: (List<String>) -> Unit
+) {
+    var apps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var query by remember { mutableStateOf("") }
+    var filterMode by remember { mutableIntStateOf(0) } // 0=All, 1=Games, 2=Selected
+    val selected = remember { mutableStateListOf<String>().apply { addAll(initialSelected) } }
+
+    LaunchedEffect(Unit) {
+        apps = appCatalog.getLaunchableApps()
+        loading = false
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.86f),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("$title (${selected.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { onSave(selected.toList()) }) { Text(strings.done) }
+                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text(strings.searchHint) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                    FilterChip(selected = filterMode == 0, onClick = { filterMode = 0 }, label = { Text(strings.allFilter) })
+                    if (showGameFilter) {
+                        FilterChip(selected = filterMode == 1, onClick = { filterMode = 1 }, label = { Text(strings.gamesFilter) })
+                    }
+                    FilterChip(selected = filterMode == 2, onClick = { filterMode = 2 }, label = { Text(strings.selectedFilter) })
+                }
+                if (loading) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                } else {
+                    val q = query.trim().lowercase()
+                    val filtered = apps.filter { app ->
+                        val matchQuery = q.isEmpty() || app.label.lowercase().contains(q) || app.packageName.lowercase().contains(q)
+                        val matchFilter = when (filterMode) {
+                            1 -> app.isGame
+                            2 -> app.packageName in selected
+                            else -> true
+                        }
+                        matchQuery && matchFilter
+                    }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(filtered, key = { it.packageName }) { app ->
+                            val checked = app.packageName in selected
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        if (checked) selected.remove(app.packageName) else selected.add(app.packageName)
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { isNow ->
+                                        if (isNow && app.packageName !in selected) selected.add(app.packageName)
+                                        else if (!isNow) selected.remove(app.packageName)
+                                    }
+                                )
+                                AppIconImage(appCatalog, app.packageName, modifier = Modifier.size(34.dp))
+                                Column(modifier = Modifier.padding(start = 10.dp).weight(1f)) {
+                                    Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                    if (app.isGame) {
+                                        Text("Game", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AppIconImage(appCatalog: AppCatalog, packageName: String, modifier: Modifier = Modifier) {
+    val bitmap = remember(packageName) {
+        drawableToBitmap(appCatalog.getAppIcon(packageName))
+    }
+    if (bitmap != null) {
+        Image(bitmap = bitmap.asImageBitmap(), contentDescription = null, modifier = modifier.clip(RoundedCornerShape(8.dp)))
+    } else {
+        Box(modifier = modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.outline.copy(0.3f)))
+    }
+}
+
+private fun drawableToBitmap(drawable: Drawable?): Bitmap? {
+    if (drawable == null) return null
+    val size = 96
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = AndroidCanvas(bmp)
+    drawable.setBounds(0, 0, size, size)
+    drawable.draw(canvas)
+    return bmp
+}
+
+fun Float.fmtInt(): String = this.roundToInt().toString()

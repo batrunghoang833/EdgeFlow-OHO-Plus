@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left edge pill handle -->
+    <path
+        android:fillColor="#66E0F7FF"
+        android:pathData="M24,33 C24,30.8 25.8,29 28,29 C30.2,29 32,30.8 32,33 L32,75 C32,77.2 30.2,79 28,79 C25.8,79 24,77.2 24,75 Z" />
+    <!-- Right edge curved swipe wave -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M84,26 C71,36 62,45 62,54 C62,63 71,72 84,82 L84,74 C76,66 71,60 71,54 C71,48 76,42 84,34 Z" />
+    <!-- Center arrow swipe chevron -->
+    <path
+        android:fillColor="#FF7CE8FF"
+        android:pathData="M58,54 L46,43 L42.5,46.8 L48,51.5 L38,51.5 L38,56.5 L48,56.5 L42.5,61.2 L46,65 Z" />
+</vector>
