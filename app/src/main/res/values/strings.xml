@@ -9,6 +9,7 @@
     <string name="tile_bank_off">Off (Bank mode)</string>
     <string name="notif_bank_title">Bank / VNeID Mode active</string>
     <string name="notif_bank_text">Accessibility is disabled. Tap to re-enable gestures.</string>
+    <string name="notif_bank_auto_text">Accessibility disabled. Will auto-restore on exit (or tap here).</string>
     <string name="notif_bank_restore">Re-enable</string>
     <string name="notif_channel_name">EdgeFlow Service</string>
     <string name="notif_channel_desc">Optional lightweight keep-alive notification with quick pause/resume control.</string>

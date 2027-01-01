@@ -230,6 +230,15 @@ object HyperOsHelper {
         tryStart(context, Intent(Settings.ACTION_NFC_SETTINGS))
             || tryStart(context, Intent(Settings.ACTION_WIRELESS_SETTINGS))
 
+    fun openUsageAccessSettings(context: Context): Boolean {
+        val perPkg = Intent(
+            Settings.ACTION_USAGE_ACCESS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        )
+        if (tryStart(context, perPkg)) return true
+        return tryStart(context, Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+    }
+
     fun tryStart(context: Context, intent: Intent): Boolean {
         return try {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -294,6 +303,31 @@ object PermissionChecker {
         return context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
     }
+
+    @Suppress("DEPRECATION")
+    fun hasUsageStatsPermission(context: Context): Boolean {
+        return try {
+            val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? android.app.AppOpsManager
+                ?: return false
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(
+                    android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    android.os.Process.myUid(),
+                    context.packageName
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(
+                    android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    android.os.Process.myUid(),
+                    context.packageName
+                )
+            }
+            mode == android.app.AppOpsManager.MODE_ALLOWED
+        } catch (_: Throwable) {
+            false
+        }
+    }
 }
 
 object HapticHelper {
@@ -348,7 +382,21 @@ object SafeWindowManager {
             wm.addView(view, params)
             true
         } catch (_: Throwable) {
-            false
+            if (params.type == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY &&
+                Settings.canDrawOverlays(view.context)
+            ) {
+                val originalType = params.type
+                params.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                try {
+                    wm.addView(view, params)
+                    true
+                } catch (_: Throwable) {
+                    params.type = originalType
+                    false
+                }
+            } else {
+                false
+            }
         }
     }
 

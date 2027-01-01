@@ -91,6 +91,25 @@ fun ToolsConfigScreen(
                 checked = config.showMediaControlsInQuickTools,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(showMediaControlsInQuickTools = v) } }
             )
+            LabeledSlider(
+                label = if (strings.isVi) "Số cột Quick Panel khi xoay ngang" else "Landscape Quick Panel columns",
+                value = config.quickToolsLandscapeColumns.toFloat(),
+                valueText = if (strings.isVi) "${config.quickToolsLandscapeColumns} cột" else "${config.quickToolsLandscapeColumns} cols",
+                range = 4f..6f,
+                steps = 1,
+                onValueChange = { v ->
+                    onUpdateConfig { it.copy(quickToolsLandscapeColumns = v.toInt().coerceIn(4, 6)) }
+                }
+            )
+            Text(
+                if (strings.isVi)
+                    "Mẹo: Khi vuốt mở Quick Panel từ cạnh trái hoặc cạnh phải, tâm cạnh của bảng sẽ tự căn đúng ngay vị trí ngón tay bạn vuốt (cả màn hình dọc lẫn xoay ngang)."
+                else
+                    "Tip: Quick Panel automatically aligns its edge center with your exact vertical swipe position in both Portrait and Landscape.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+            )
             Text(
                 strings.qtButtons,
                 style = MaterialTheme.typography.labelMedium,

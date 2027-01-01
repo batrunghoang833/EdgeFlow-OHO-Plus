@@ -118,9 +118,15 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
 
         currentConfig = app.repository.config.value
         refreshContextSnapshot()
+        mainHandler.postDelayed({
+            if (isRunning && instance === this) {
+                refreshContextSnapshot()
+            }
+        }, 350L)
         app.repository.log("Service", "Connected on ${HyperOsHelper.deviceSummary}")
 
-        // Sync keep-alive service if enabled
+        // Sync keep-alive service (also clears any active bank-watch state)
+        KeepAliveService.stopBankWatch(this)
         KeepAliveService.sync(this, currentConfig)
 
         serviceScope.launch {
@@ -250,7 +256,7 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
                         bypassAutoBankUntilExitPkg = pkg
                     } else if (pkg != bypassAutoBankUntilExitPkg) {
                         app.repository.log("BankMode", "Auto-disabling Accessibility for foreground bank app: $pkg")
-                        enterBankMode(launchPackage = null)
+                        enterBankMode(launchPackage = null, activeBankPkg = pkg, watchForExit = true)
                         return
                     }
                 }
@@ -379,9 +385,10 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
         )
     }
 
-    override fun onGestureTriggered(handle: HandleConfig, slot: GestureSlot) {
+    override fun onGestureTriggered(handle: HandleConfig, slot: GestureSlot, anchorRawY: Float) {
+        if (anchorRawY > 0f) lastAnchorY = anchorRawY
         val binding = handle.bindingFor(slot)
-        app.repository.log("Gesture", "${handle.id} $slot -> ${binding.action}")
+        app.repository.log("Gesture", "${handle.id} $slot @y=${lastAnchorY.toInt()} -> ${binding.action}")
         executeAction(binding, handle.side)
     }
 
@@ -392,6 +399,8 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
     // --- Public trigger helper for live testing from Settings UI ---
 
     fun triggerToolForPreview(action: ActionType) {
+        val screen = ScreenMetricsHelper.read(this)
+        lastAnchorY = screen.heightPx * 0.50f
         mainHandler.post { executeAction(GestureBinding(action), EdgeSide.RIGHT) }
     }
 
@@ -468,7 +477,7 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
 
             ActionType.QUICK_TOOLS -> {
                 dismissModals(except = ActionType.QUICK_TOOLS)
-                quickToolsOverlay.toggle(currentConfig, side)
+                quickToolsOverlay.toggle(currentConfig, side, lastAnchorY)
             }
             ActionType.TASK_SWITCHER -> {
                 dismissModals(except = ActionType.TASK_SWITCHER)
@@ -493,7 +502,7 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
             ActionType.LAUNCH_APP -> {
                 if (binding.appPackage.isNotBlank()) {
                     if (binding.appPackage in currentConfig.bankPackages) {
-                        enterBankMode(binding.appPackage)
+                        enterBankMode(launchPackage = binding.appPackage, activeBankPkg = binding.appPackage, watchForExit = true)
                     } else {
                         app.appCatalog.launchApp(binding.appPackage)
                     }
@@ -521,12 +530,34 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
      * EdgeFlow from Settings.Secure (when WRITE_SECURE_SETTINGS is granted) so VNeID & banking
      * apps see Accessibility 100% disabled.
      */
-    fun enterBankMode(launchPackage: String?) {
-        app.repository.log("BankMode", "Entering bank mode (launch=$launchPackage)")
+    fun enterBankMode(
+        launchPackage: String?,
+        activeBankPkg: String? = launchPackage,
+        watchForExit: Boolean = true
+    ) {
+        app.repository.log("BankMode", "Entering bank mode (launch=$launchPackage, active=$activeBankPkg, watch=$watchForExit)")
         dismissModals(null)
         if (::handleManager.isInitialized) handleManager.releaseAll()
-        try { stopService(Intent(this, KeepAliveService::class.java)) } catch (_: Throwable) { }
-        KeepAliveService.showBankModeRestoreNotification(this)
+
+        val canAutoWatchExit = watchForExit &&
+            currentConfig.autoRestoreAfterBankExit &&
+            SecureSettingsHelper.hasPermission(this) &&
+            PermissionChecker.hasUsageStatsPermission(this)
+
+        if (canAutoWatchExit) {
+            val started = KeepAliveService.startBankExitWatch(
+                context = this,
+                activeBankPackage = activeBankPkg.orEmpty(),
+                launchingDeferred = !launchPackage.isNullOrBlank()
+            )
+            if (!started) {
+                KeepAliveService.showBankModeRestoreNotification(this)
+            }
+        } else {
+            try { stopService(Intent(this, KeepAliveService::class.java)) } catch (_: Throwable) { }
+            KeepAliveService.showBankModeRestoreNotification(this)
+        }
+
         if (!launchPackage.isNullOrBlank()) {
             mainHandler.postDelayed({ app.appCatalog.launchApp(launchPackage) }, 170L)
         }

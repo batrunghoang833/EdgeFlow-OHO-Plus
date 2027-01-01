@@ -44,6 +44,7 @@ fun SystemAndHyperOsScreen(
     batteryIgnored: Boolean,
     writeSettingsOk: Boolean,
     secureSettingsOk: Boolean,
+    usageStatsOk: Boolean,
     dndOk: Boolean,
     notifOk: Boolean,
     onRequestNotifPermission: () -> Unit,
@@ -159,9 +160,28 @@ fun SystemAndHyperOsScreen(
             }
             SwitchRow(
                 title = if (strings.isVi) "Tự động tắt Trợ năng khi mở VNeID / Ngân hàng" else "Auto-disable Accessibility on Bank / VNeID open",
-                subtitle = if (strings.isVi) "Mở thẳng VNeID hoặc MB Bank từ màn hình chính là tự tắt Trợ năng ngay; dùng xong bấm thông báo hoặc ô Control Center để bật lại." else "Opening any selected bank app automatically turns Accessibility off.",
+                subtitle = if (strings.isVi) "Mở VNeID hoặc MB Bank là tự tắt Trợ năng thật ngay lập tức." else "Opening any selected bank app automatically turns Accessibility off.",
                 checked = config.autoBankModeOnForeground,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(autoBankModeOnForeground = v) } }
+            )
+            SwitchRow(
+                title = if (strings.isVi) "Tự động bật lại khi thoát app Ngân hàng" else "Auto-restore when exiting Bank / VNeID app",
+                subtitle = if (strings.isVi) "Ngay khi thoát app Ngân hàng về màn hình chính hoặc chuyển sang app khác, tay nắm EdgeFlow tự bật lại!" else "Automatically turns EdgeFlow back ON once the bank app leaves full screen.",
+                checked = config.autoRestoreAfterBankExit,
+                onCheckedChange = { v -> onUpdateConfig { it.copy(autoRestoreAfterBankExit = v) } }
+            )
+            CheckActionItem(
+                title = if (strings.isVi) "Quyền nhận biết thoát Ngân hàng (Usage Access)" else "Usage Access (for Auto-Restore on Bank Exit)",
+                subtitle = if (usageStatsOk) {
+                    if (strings.isVi) "Đã cấp! Tự động bật lại EdgeFlow ngay khi thoát VNeID / Ngân hàng."
+                    else "Granted! EdgeFlow auto-restores as soon as you exit Bank apps."
+                } else {
+                    if (strings.isVi) "Chạm 'Cấp quyền' → chọn EdgeFlow OHO+ → bật 'Cho phép truy cập dữ liệu sử dụng' (chỉ bật 1 lần trên đt, không cần PC)."
+                    else "Tap Grant → EdgeFlow OHO+ → Allow usage tracking (1-time on phone, no PC needed)."
+                },
+                granted = usageStatsOk,
+                actionLabel = strings.grant,
+                onClick = { HyperOsHelper.openUsageAccessSettings(context) }
             )
             OutlinedButton(
                 onClick = { showBankPicker = true },
@@ -438,25 +458,27 @@ private fun CheckActionItem(
     actionLabel: String,
     onClick: () -> Unit
 ) {
+    val icon = when (granted) {
+        true -> Icons.Rounded.CheckCircle
+        false -> Icons.Rounded.ErrorOutline
+        null -> Icons.Rounded.SettingsSuggest
+    }
+    val tint = when (granted) {
+        true -> Color(0xFF10B981)
+        false -> Color(0xFFF59E0B)
+        null -> MaterialTheme.colorScheme.primary
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            when (granted) {
-                true -> Icons.Rounded.CheckCircle
-                false -> Icons.Rounded.ErrorOutline
-                null -> Icons.Rounded.SettingsSuggest
-            },
-            contentDescription = null,
-            tint = when (granted) {
-                true -> Color(0xFF4ADE80)
-                false -> Color(0xFFFBBF24)
-                null -> MaterialTheme.colorScheme.primary
-            },
-            modifier = Modifier.size(20.dp)
+        com.edgeflow.oho.ui.components.OneUiIconBadge(
+            icon = icon,
+            tint = tint,
+            boxSize = 36.dp,
+            iconSize = 19.dp
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             if (!subtitle.isNullOrBlank()) {

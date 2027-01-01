@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -22,6 +23,7 @@ import com.edgeflow.oho.core.model.*
 import com.edgeflow.oho.ui.components.*
 import com.edgeflow.oho.ui.i18n.AppStrings
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HandleEditorScreen(
     config: EdgeFlowConfig,
@@ -34,6 +36,7 @@ fun HandleEditorScreen(
     val context = LocalContext.current
     val handle = config.handleById(selectedHandleId) ?: config.handles.first()
     var editingSlot by remember { mutableStateOf<GestureSlot?>(null) }
+    var editingLandscape by remember { mutableStateOf(false) }
 
     editingSlot?.let { slot ->
         ActionPickerDialog(
@@ -65,9 +68,9 @@ fun HandleEditorScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Side Selector
+        // Side Selector (Left / Right)
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             EdgeSide.entries.forEachIndexed { idx, side ->
                 SegmentedButton(
@@ -83,7 +86,7 @@ fun HandleEditorScreen(
             }
         }
 
-        // Slot Chips (Main / Top / Bottom — up to 6 independent handles!)
+        // Slot Chips (Main / Top / Bottom — up to 6 independent handles)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             for (slot in HandleSlot.entries) {
                 val h = config.handles.firstOrNull { it.side == handle.side && it.slot == slot } ?: continue
@@ -103,13 +106,17 @@ fun HandleEditorScreen(
             }
         }
 
-        // Compact live preview highlighting selected handle
+        // Interactive Portrait / Landscape live preview
         SectionCard {
             PhoneHandlePreview(
                 handles = config.handles,
                 selectedHandleId = handle.id,
+                isVi = strings.isVi,
+                initialLandscape = editingLandscape,
+                onOrientationChanged = { editingLandscape = it },
                 onSelectHandle = { onSelectHandleId(it.id) }
             )
+            Spacer(Modifier.height(6.dp))
             SwitchRow(
                 title = "${strings.enableHandle} (${strings.handleLabel(handle)})",
                 checked = handle.enabled,
@@ -117,7 +124,7 @@ fun HandleEditorScreen(
             )
         }
 
-        // Gestures card (6 slots)
+        // Gestures card (6 slots with uniform 38dp One UI squircle icons)
         SectionCard(title = strings.gesturesTitle) {
             Text(
                 strings.shortSwipeTitle,
@@ -127,13 +134,15 @@ fun HandleEditorScreen(
             )
             for (slot in listOf(GestureSlot.SHORT_STRAIGHT, GestureSlot.SHORT_UP, GestureSlot.SHORT_DOWN)) {
                 GestureBindingRow(
+                    slot = slot,
                     label = strings.slotLabel(slot),
                     value = strings.bindingDisplayName(handle.bindingFor(slot)) { appCatalog.getAppLabel(it) },
                     isLong = false,
                     onClick = { editingSlot = slot }
                 )
             }
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            OneUiInsetDivider()
+            Spacer(Modifier.height(4.dp))
             Text(
                 strings.longSwipeTitle,
                 style = MaterialTheme.typography.labelMedium,
@@ -142,13 +151,14 @@ fun HandleEditorScreen(
             )
             for (slot in listOf(GestureSlot.LONG_STRAIGHT, GestureSlot.LONG_UP, GestureSlot.LONG_DOWN)) {
                 GestureBindingRow(
+                    slot = slot,
                     label = strings.slotLabel(slot),
                     value = strings.bindingDisplayName(handle.bindingFor(slot)) { appCatalog.getAppLabel(it) },
                     isLong = true,
                     onClick = { editingSlot = slot }
                 )
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             OutlinedButton(
                 onClick = {
                     val oppositeSide = if (handle.side == EdgeSide.LEFT) EdgeSide.RIGHT else EdgeSide.LEFT
@@ -161,6 +171,7 @@ fun HandleEditorScreen(
                     }
                     Toast.makeText(context, strings.copiedToast, Toast.LENGTH_SHORT).show()
                 },
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -169,29 +180,97 @@ fun HandleEditorScreen(
             }
         }
 
-        // Geometry & Appearance
-        SectionCard(title = if (strings.isVi) "Kích thước & Hiển thị" else "Geometry & Appearance") {
+        // Portrait Geometry & Appearance
+        SectionCard(title = if (strings.isVi) "Kích thước màn hình dọc (Portrait)" else "Portrait Handle Size & Position") {
             LabeledSlider(
                 label = strings.widthDp,
                 value = handle.widthDp,
                 valueText = "${handle.widthDp.fmtInt()} dp",
                 range = 6f..30f,
-                onValueChange = { v -> mutateHandle { it.copy(widthDp = v) } }
+                onValueChange = { v ->
+                    editingLandscape = false
+                    mutateHandle { it.copy(widthDp = v) }
+                }
             )
             LabeledSlider(
                 label = strings.heightPct,
                 value = handle.heightPercent,
                 valueText = "${handle.heightPercent.fmtInt()}%",
                 range = 10f..88f,
-                onValueChange = { v -> mutateHandle { it.copy(heightPercent = v) } }
+                onValueChange = { v ->
+                    editingLandscape = false
+                    mutateHandle { it.copy(heightPercent = v) }
+                }
             )
             LabeledSlider(
                 label = strings.positionPct,
                 value = handle.positionPercent,
                 valueText = "${handle.positionPercent.fmtInt()}%",
                 range = 8f..95f,
-                onValueChange = { v -> mutateHandle { it.copy(positionPercent = v) } }
+                onValueChange = { v ->
+                    editingLandscape = false
+                    mutateHandle { it.copy(positionPercent = v) }
+                }
             )
+        }
+
+        // Full Landscape Handle Customization Section
+        SectionCard(title = if (strings.isVi) "Điều chỉnh màn hình nằm ngang (Landscape)" else "Landscape Handle Customization") {
+            Text(
+                strings.landscapeModeTitle,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (m in LandscapeMode.entries) {
+                    FilterChip(
+                        selected = config.landscapeMode == m,
+                        onClick = {
+                            editingLandscape = true
+                            onUpdateConfig { it.copy(landscapeMode = m) }
+                        },
+                        label = { Text(strings.landscapeModeLabel(m)) }
+                    )
+                }
+            }
+            if (config.landscapeMode == LandscapeMode.ACTIVE_SEPARATE) {
+                Spacer(Modifier.height(6.dp))
+                LabeledSlider(
+                    label = if (strings.isVi) "Độ dày vùng chạm ngang" else "Landscape touch width",
+                    value = handle.landscapeWidthDp,
+                    valueText = "${handle.landscapeWidthDp.fmtInt()} dp",
+                    range = 6f..30f,
+                    onValueChange = { v ->
+                        editingLandscape = true
+                        mutateHandle { it.copy(landscapeWidthDp = v) }
+                    }
+                )
+                LabeledSlider(
+                    label = if (strings.isVi) "Chiều dài tay nắm ngang" else "Landscape handle height",
+                    value = handle.landscapeHeightPercent,
+                    valueText = "${handle.landscapeHeightPercent.fmtInt()}%",
+                    range = 12f..88f,
+                    onValueChange = { v ->
+                        editingLandscape = true
+                        mutateHandle { it.copy(landscapeHeightPercent = v) }
+                    }
+                )
+                LabeledSlider(
+                    label = if (strings.isVi) "Vị trí dọc khi xoay ngang" else "Landscape vertical position",
+                    value = handle.landscapePositionPercent,
+                    valueText = "${handle.landscapePositionPercent.fmtInt()}%",
+                    range = 10f..92f,
+                    onValueChange = { v ->
+                        editingLandscape = true
+                        mutateHandle { it.copy(landscapePositionPercent = v) }
+                    }
+                )
+            }
+        }
+
+        // Visual Appearance
+        SectionCard(title = if (strings.isVi) "Màu sắc & Độ trong suốt" else "Appearance") {
             LabeledSlider(
                 label = strings.opacityPct,
                 value = handle.opacityPercent.toFloat(),
@@ -217,56 +296,46 @@ fun HandleEditorScreen(
                 onCheckedChange = { on -> mutateHandle { it.copy(strokeEnabled = on) } }
             )
         }
-
-        // Separate Landscape sliders
-        SectionCard(title = if (strings.isVi) "Vị trí khi xoay ngang" else "Landscape Handle Layout") {
-            LabeledSlider(
-                label = strings.heightPct,
-                value = handle.landscapeHeightPercent,
-                valueText = "${handle.landscapeHeightPercent.fmtInt()}%",
-                range = 12f..88f,
-                onValueChange = { v -> mutateHandle { it.copy(landscapeHeightPercent = v) } }
-            )
-            LabeledSlider(
-                label = strings.positionPct,
-                value = handle.landscapePositionPercent,
-                valueText = "${handle.landscapePositionPercent.fmtInt()}%",
-                range = 10f..92f,
-                onValueChange = { v -> mutateHandle { it.copy(landscapePositionPercent = v) } }
-            )
-        }
     }
 }
 
 @Composable
 private fun GestureBindingRow(
+    slot: GestureSlot,
     label: String,
     value: String,
     isLong: Boolean,
     onClick: () -> Unit
 ) {
+    val icon = when (slot.direction) {
+        GestureDirection.UP -> Icons.Rounded.NorthEast
+        GestureDirection.DOWN -> Icons.Rounded.SouthEast
+        GestureDirection.STRAIGHT -> Icons.Rounded.East
+    }
+    val tint = if (isLong) Color(0xFF8B5CF6) else MaterialTheme.colorScheme.primary
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
+            .padding(vertical = 7.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            if (isLong) Icons.Rounded.SwipeRightAlt else Icons.Rounded.Swipe,
-            contentDescription = null,
-            tint = if (isLong) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp)
-        )
+        OneUiIconBadge(icon = icon, tint = tint, boxSize = 36.dp, iconSize = 19.dp)
         Spacer(Modifier.width(12.dp))
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Text(
             value,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.SemiBold
         )
-        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(19.dp)
+        )
     }
 }

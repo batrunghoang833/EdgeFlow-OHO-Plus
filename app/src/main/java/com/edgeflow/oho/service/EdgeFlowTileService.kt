@@ -32,21 +32,20 @@ class EdgeFlowTileService : TileService() {
         val currentlyEnabled = PermissionChecker.isAccessibilityEnabled(this)
 
         if (currentlyEnabled) {
-            // Genuinely disable AccessibilityService so VNeID / MB Bank work immediately
+            // Manual OFF from Control Center Tile: genuinely disable AccessibilityService (manual stay-off until user taps ON or opens & exits a bank app)
             val disabledViaSecure = SecureSettingsHelper.disableEdgeFlowAccessibility(this)
             val liveService = EdgeFlowAccessibilityService.instance
             if (liveService != null) {
-                liveService.enterBankMode(launchPackage = null)
+                liveService.enterBankMode(launchPackage = null, watchForExit = false)
             } else if (!disabledViaSecure) {
                 openAccessibilitySettingsFromTile()
             } else {
                 KeepAliveService.showBankModeRestoreNotification(this)
+                try { stopService(Intent(this, KeepAliveService::class.java)) } catch (_: Throwable) { }
             }
-            try {
-                stopService(Intent(this, KeepAliveService::class.java))
-            } catch (_: Throwable) { }
         } else {
             // Re-enable AccessibilityService in 1 tap via WRITE_SECURE_SETTINGS
+            KeepAliveService.stopBankWatch(this)
             repo.update { it.copy(masterEnabled = true, paused = false) }
             if (!SecureSettingsHelper.restoreAccessibility(this)) {
                 openAccessibilitySettingsFromTile()

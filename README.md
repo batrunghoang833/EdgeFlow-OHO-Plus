@@ -2,7 +2,19 @@
 
 **EdgeFlow OHO+** là ứng dụng cử chỉ vuốt cạnh một tay cho Android (viết bằng **100% Kotlin**), lấy cảm hứng từ **Samsung One Hand Operation + (Good Lock)** và tối ưu hóa độ mượt **120Hz** cùng độ ổn định nền cho **Xiaomi / Redmi (HyperOS)** cũng như mọi thiết bị Android 8.0 – Android 17 (`minSdk 26` – `compileSdk 37`).
 
-## Tính năng mới (v2.1.0)
+## Tính năng mới (v2.2.0)
+
+- **Tự động bật lại EdgeFlow ngay khi thoát app Ngân hàng / VNeID:**
+  - Khi mở VNeID hoặc app Ngân hàng, EdgeFlow tự tắt thật 100% `AccessibilityService`; ngay khi bạn **thoát app Ngân hàng** (về Màn hình chính, chuyển sang ứng dụng khác hoặc thu nhỏ khỏi toàn màn hình), bộ theo dõi nhẹ `UsageStatsManager` tự động khôi phục lại Trợ năng trong <0.5 giây! (Chỉ cần bật *Truy cập dữ liệu sử dụng* 1 lần ngay trên điện thoại, không cần cắm lại PC).
+- **Quick Panel căn đúng vị trí điểm vuốt & hỗ trợ xoay ngang (Landscape):**
+  - Vuốt mở Quick Panel từ cạnh trái hoặc cạnh phải ở độ cao nào thì **tâm cạnh trái/phải của Quick Panel nằm ngay tại đúng điểm ngón tay bạn vuốt** (tự giới hạn an toàn trong mép màn hình).
+  - Bổ sung bố cục **Quick Panel xoay ngang** (tùy chỉnh `4–6 cột`, mặc định `6 cột` gọn 2 hàng ngang) cùng giao diện chỉnh **Độ dày, Chiều dài, Vị trí tay nắm riêng cho màn hình nằm ngang** có mô phỏng điện thoại xoay ngang trực tiếp.
+- **Giao diện chuẩn Samsung One UI 7 / Good Lock & Đồng bộ 100% kích thước Icon:**
+  - Vẽ lại toàn bộ 21 icon nút tròn Quick Panel + cụm Độ sáng / Âm thanh trên cùng hệ lưới chuẩn `24×24` đồng đều tuyệt đối (không còn icon to icon nhỏ).
+  - Thiết kế lại giao diện cài đặt theo phong cách Samsung One UI 7 / Good Lock (thanh công tắc tổng One UI Blue, thẻ bo góc `26dp`, hệ icon squircle `38dp` đồng bộ).
+- **Kiểm thử tương thích đa phiên bản Android:** Đã kiểm thử thực tế trên **Android 15 (API 35), Android 16 (API 36) và Android 17 (API 37)**.
+
+## Tính năng v2.1.0
 
 - **Hoạt động độc lập 100% trong 1 ứng dụng duy nhất (Loại bỏ hoàn toàn Shizuku & Gỡ lỗi không dây):**
   - **VNeID & MB Bank / Ngân hàng vào thẳng không lỗi:**

@@ -11,9 +11,12 @@ import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.graphics.Canvas
+import com.edgeflow.oho.core.compat.ActionIconDrawer
 import com.edgeflow.oho.core.compat.SafeWindowManager
 import com.edgeflow.oho.core.compat.ScreenMetricsHelper
 import com.edgeflow.oho.core.model.ActionType
@@ -168,4 +171,17 @@ class FloatingNavOverlay(
     }
 
     private fun dp(value: Int): Int = (value * density).toInt()
+}
+
+@SuppressLint("ViewConstructor")
+private class MiniActionIconView(
+    context: Context,
+    private val action: ActionType,
+    private val tint: Int
+) : View(context) {
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val r = minOf(width, height) * 0.44f
+        ActionIconDrawer.draw(canvas, action, width / 2f, height / 2f, r, tint)
+    }
 }

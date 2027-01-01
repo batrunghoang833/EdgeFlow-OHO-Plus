@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
             var batteryIgnored by remember { mutableStateOf(PermissionChecker.isIgnoringBatteryOptimizations(context)) }
             var writeSettingsOk by remember { mutableStateOf(PermissionChecker.canWriteSettings(context)) }
             var secureSettingsOk by remember { mutableStateOf(SecureSettingsHelper.hasPermission(context)) }
+            var usageStatsOk by remember { mutableStateOf(PermissionChecker.hasUsageStatsPermission(context)) }
             var dndOk by remember { mutableStateOf(PermissionChecker.hasDndPolicyAccess(context)) }
             var notifOk by remember { mutableStateOf(PermissionChecker.hasNotificationPermission(context)) }
 
@@ -73,6 +74,7 @@ class MainActivity : ComponentActivity() {
                 batteryIgnored = PermissionChecker.isIgnoringBatteryOptimizations(context)
                 writeSettingsOk = PermissionChecker.canWriteSettings(context)
                 secureSettingsOk = SecureSettingsHelper.hasPermission(context)
+                usageStatsOk = PermissionChecker.hasUsageStatsPermission(context)
                 dndOk = PermissionChecker.hasDndPolicyAccess(context)
                 notifOk = PermissionChecker.hasNotificationPermission(context)
                 KeepAliveService.sync(context, app.repository.config.value)
@@ -164,17 +166,20 @@ class MainActivity : ComponentActivity() {
                                 a11yEnabled = a11yEnabled,
                                 batteryIgnored = batteryIgnored,
                                 secureSettingsOk = secureSettingsOk,
+                                usageStatsOk = usageStatsOk,
                                 onToggleMaster = { on ->
                                     app.repository.update { it.copy(masterEnabled = on, paused = false) }
                                     if (!on) {
+                                        KeepAliveService.stopBankWatch(context)
                                         val svc = EdgeFlowAccessibilityService.instance
                                         if (svc != null) {
-                                            svc.enterBankMode(null)
+                                            svc.enterBankMode(null, watchForExit = false)
                                             a11yEnabled = false
                                         } else if (SecureSettingsHelper.disableEdgeFlowAccessibility(context)) {
                                             a11yEnabled = false
                                         }
                                     } else if (!a11yEnabled) {
+                                        KeepAliveService.stopBankWatch(context)
                                         if (SecureSettingsHelper.restoreAccessibility(context)) {
                                             a11yEnabled = true
                                         } else {
@@ -263,6 +268,7 @@ class MainActivity : ComponentActivity() {
                                 batteryIgnored = batteryIgnored,
                                 writeSettingsOk = writeSettingsOk,
                                 secureSettingsOk = secureSettingsOk,
+                                usageStatsOk = usageStatsOk,
                                 dndOk = dndOk,
                                 notifOk = notifOk,
                                 onRequestNotifPermission = {

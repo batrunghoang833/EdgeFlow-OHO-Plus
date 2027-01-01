@@ -9,6 +9,7 @@
     <string name="tile_bank_off">Đã tắt (Ngân hàng)</string>
     <string name="notif_bank_title">Đang ở Chế độ Ngân hàng / VNeID</string>
     <string name="notif_bank_text">Đã tắt Trợ năng thật. Chạm để bật lại cử chỉ khi xong.</string>
+    <string name="notif_bank_auto_text">Đã tắt Trợ năng. Tự động bật lại khi bạn thoát app Ngân hàng.</string>
     <string name="notif_bank_restore">Bật lại</string>
     <string name="notif_channel_name">Dịch vụ EdgeFlow</string>
     <string name="notif_channel_desc">Thông báo nhẹ giúp giữ dịch vụ ổn định trên HyperOS và tạm dừng/bật nhanh.</string>

@@ -21,6 +21,7 @@ class KeepAliveActionReceiver : BroadcastReceiver() {
             ACTION_RESTORE_ACCESSIBILITY -> {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 nm?.cancel(KeepAliveService.BANK_NOTIFICATION_ID)
+                KeepAliveService.stopBankWatch(context)
                 repo.update { it.copy(masterEnabled = true, paused = false) }
                 if (!SecureSettingsHelper.restoreAccessibility(context)) {
                     HyperOsHelper.openAccessibilitySettings(context)

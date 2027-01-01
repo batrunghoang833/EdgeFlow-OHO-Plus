@@ -45,6 +45,7 @@ object ConfigSerializer {
         root.put("excludedPackages", JSONArray(config.excludedPackages.toList()))
         root.put("bankPackages", JSONArray(config.bankPackages.toList()))
         root.put("autoBankModeOnForeground", config.autoBankModeOnForeground)
+        root.put("autoRestoreAfterBankExit", config.autoRestoreAfterBankExit)
         root.put("dimExcludedInsteadOfHide", config.dimExcludedInsteadOfHide)
 
         // Reliability & Prefs
@@ -58,6 +59,7 @@ object ConfigSerializer {
         root.put("showBrightnessSliderInQuickTools", config.showBrightnessSliderInQuickTools)
         root.put("showVolumeSliderInQuickTools", config.showVolumeSliderInQuickTools)
         root.put("showMediaControlsInQuickTools", config.showMediaControlsInQuickTools)
+        root.put("quickToolsLandscapeColumns", config.quickToolsLandscapeColumns)
 
         // Handles
         val handlesArr = JSONArray()
@@ -247,6 +249,7 @@ object ConfigSerializer {
                 excludedPackages = excluded,
                 bankPackages = bankPkgs,
                 autoBankModeOnForeground = root.optBoolean("autoBankModeOnForeground", defaults.autoBankModeOnForeground),
+                autoRestoreAfterBankExit = root.optBoolean("autoRestoreAfterBankExit", defaults.autoRestoreAfterBankExit),
                 dimExcludedInsteadOfHide = root.optBoolean("dimExcludedInsteadOfHide", defaults.dimExcludedInsteadOfHide),
                 keepAliveServiceEnabled = root.optBoolean("keepAliveServiceEnabled", defaults.keepAliveServiceEnabled),
                 showDebugLogs = root.optBoolean("showDebugLogs", defaults.showDebugLogs),
@@ -256,6 +259,7 @@ object ConfigSerializer {
                 showBrightnessSliderInQuickTools = root.optBoolean("showBrightnessSliderInQuickTools", defaults.showBrightnessSliderInQuickTools),
                 showVolumeSliderInQuickTools = root.optBoolean("showVolumeSliderInQuickTools", defaults.showVolumeSliderInQuickTools),
                 showMediaControlsInQuickTools = root.optBoolean("showMediaControlsInQuickTools", defaults.showMediaControlsInQuickTools),
+                quickToolsLandscapeColumns = root.optInt("quickToolsLandscapeColumns", defaults.quickToolsLandscapeColumns).coerceIn(4, 6),
                 touchpad = touchpad,
                 quickLauncher = quickLauncher,
                 pieMenu = pieMenu,
@@ -275,6 +279,7 @@ object ConfigSerializer {
         obj.put("widthDp", h.widthDp.toDouble())
         obj.put("heightPercent", h.heightPercent.toDouble())
         obj.put("positionPercent", h.positionPercent.toDouble())
+        obj.put("landscapeWidthDp", h.landscapeWidthDp.toDouble())
         obj.put("landscapeHeightPercent", h.landscapeHeightPercent.toDouble())
         obj.put("landscapePositionPercent", h.landscapePositionPercent.toDouble())
         obj.put("colorArgb", h.colorArgb)
@@ -305,14 +310,16 @@ object ConfigSerializer {
                 }
             }
         }
+        val widthVal = obj.optDouble("widthDp", 14.0).toFloat().coerceIn(4f, 32f)
         return HandleConfig(
             id = id,
             side = side,
             slot = slot,
             enabled = obj.optBoolean("enabled", slot == HandleSlot.MAIN),
-            widthDp = obj.optDouble("widthDp", 14.0).toFloat().coerceIn(4f, 32f),
+            widthDp = widthVal,
             heightPercent = obj.optDouble("heightPercent", 40.0).toFloat().coerceIn(8f, 92f),
             positionPercent = obj.optDouble("positionPercent", 65.0).toFloat().coerceIn(5f, 98f),
+            landscapeWidthDp = obj.optDouble("landscapeWidthDp", (widthVal * 0.85f).toDouble()).toFloat().coerceIn(4f, 32f),
             landscapeHeightPercent = obj.optDouble("landscapeHeightPercent", 40.0).toFloat().coerceIn(10f, 92f),
             landscapePositionPercent = obj.optDouble("landscapePositionPercent", 55.0).toFloat().coerceIn(8f, 95f),
             colorArgb = obj.optLong("colorArgb", 0xFF4FC3F7L),

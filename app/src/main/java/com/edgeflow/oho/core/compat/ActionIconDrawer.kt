@@ -24,8 +24,8 @@ object ActionIconDrawer {
     private val rect = RectF()
 
     fun draw(canvas: Canvas, action: ActionType, cx: Float, cy: Float, radius: Float, color: Int) {
-        val s = radius * 0.62f
-        val sw = (radius * 0.16f).coerceAtLeast(2.2f)
+        val s = radius * 0.78f
+        val sw = (radius * 0.18f).coerceAtLeast(2.2f)
         strokePaint.color = color
         strokePaint.strokeWidth = sw
         fillPaint.color = color
@@ -139,10 +139,12 @@ object ActionIconDrawer {
                 canvas.drawRoundRect(rect, s * 0.12f, s * 0.12f, strokePaint)
             }
             ActionType.VIRTUAL_TOUCHPAD -> {
-                path.moveTo(cx - s * 0.3f, cy - s * 0.68f)
-                path.lineTo(cx - s * 0.3f, cy + s * 0.55f)
-                path.lineTo(cx + s * 0.02f, cy + s * 0.26f)
-                path.lineTo(cx + s * 0.42f, cy + s * 0.35f)
+                rect.set(cx - s * 0.64f, cy - s * 0.62f, cx + s * 0.64f, cy + s * 0.62f)
+                canvas.drawRoundRect(rect, s * 0.22f, s * 0.22f, strokePaint)
+                path.moveTo(cx - s * 0.22f, cy - s * 0.34f)
+                path.lineTo(cx - s * 0.22f, cy + s * 0.36f)
+                path.lineTo(cx + s * 0.04f, cy + s * 0.15f)
+                path.lineTo(cx + s * 0.34f, cy + s * 0.25f)
                 path.close()
                 canvas.drawPath(path, fillPaint)
             }

@@ -52,7 +52,7 @@ class ControlCenterToggleAutomator(
             if (!opened) {
                 swipeTopRightControlCenter()
             }
-            handler.postDelayed({ attemptFindAndClick(target, step = 0, onFallback = onFallback) }, 260L)
+            handler.postDelayed({ attemptFindAndClick(target, step = 0, onFallback = onFallback) }, 380L)
         }, 50L)
     }
 
@@ -74,25 +74,28 @@ class ControlCenterToggleAutomator(
             // 1. Direct tile match (works on HyperOS, One UI, ColorOS, and Bluetooth/NFC on AOSP)
             val directMatch = findDirectTile(target, snapshots, screen.widthPx, screen.heightPx)
             if (directMatch != null) {
-                val clicked = performTileClick(directMatch, snapshots)
+                val btBefore = if (target == ToggleTarget.BLUETOOTH) {
+                    com.edgeflow.oho.core.compat.SecureSettingsHelper.isBluetoothEnabled(service)
+                } else false
+                val clicked = performTileClick(directMatch, snapshots, preferGestureTap = false)
                 logger("Toggle $target: direct match '${directMatch.summary}' clicked=$clicked")
-                if (target == ToggleTarget.MOBILE_DATA) {
-                    finishMobileDataAndCollapse()
-                } else {
-                    finishAndCollapse(delayMs = 230L)
+                when (target) {
+                    ToggleTarget.MOBILE_DATA -> finishMobileDataAndCollapse()
+                    ToggleTarget.BLUETOOTH -> finishBluetoothAndCollapse(btBefore, attempt = 0)
+                    else -> finishAndCollapse(delayMs = 230L)
                 }
                 return
             }
 
-            // 2. Stock Android 12-17 combined "Internet" tile -> 2-step inline dialog toggle
+            // 2. Stock Android 12-16 combined "Internet" tile -> 2-step inline dialog toggle
             if (target == ToggleTarget.WIFI || target == ToggleTarget.MOBILE_DATA) {
-                val internetTile = findInternetTile(snapshots)
+                val internetTile = findInternetTile(snapshots, screen.widthPx, screen.heightPx)
                 if (internetTile != null) {
-                    val openedInternet = performTileClick(internetTile, snapshots)
-                    logger("Toggle $target: clicked Internet tile ($openedInternet), waiting for panel")
+                    val openedInternet = performTileClick(internetTile, snapshots, preferGestureTap = false)
+                    logger("Toggle $target: clicked Internet tile '${internetTile.summary}' ($openedInternet)")
                     handler.postDelayed({
-                        handleInternetPanelSwitch(target, onFallback)
-                    }, 360L)
+                        handleInternetPanelSwitch(target, attempt = 0, onFallback = onFallback)
+                    }, 560L)
                     return
                 }
             }
@@ -131,7 +134,11 @@ class ControlCenterToggleAutomator(
         }
     }
 
-    private fun handleInternetPanelSwitch(target: ToggleTarget, onFallback: () -> Unit) {
+    private fun handleInternetPanelSwitch(
+        target: ToggleTarget,
+        attempt: Int,
+        onFallback: () -> Unit
+    ) {
         try {
             val screen = ScreenMetricsHelper.read(service)
             val roots = collectSystemUiRoots()
@@ -142,35 +149,123 @@ class ControlCenterToggleAutomator(
 
             val switchNode = findInternetDialogToggle(target, snapshots)
             if (switchNode != null) {
-                val clicked = performTileClick(switchNode, snapshots)
-                logger("Toggle $target: Internet panel switch '${switchNode.summary}' clicked=$clicked")
+                val clicked = performTileClick(switchNode, snapshots, preferGestureTap = true)
+                logger("Toggle $target: Internet panel switch '${switchNode.summary}' tapped=$clicked")
+                val waitBeforeConfirm = if (target == ToggleTarget.MOBILE_DATA) 600L else 280L
                 handler.postDelayed({
-                    // Click "Done" / "Xong" if visible, then dismiss shade
-                    val doneRoots = collectSystemUiRoots()
-                    val doneSnaps = ArrayList<NodeSnapshot>(64)
-                    for (r in doneRoots) collectSnapshots(r, doneSnaps, screen.widthPx, screen.heightPx, 0)
-                    val doneBtn = doneSnaps.firstOrNull { snap ->
-                        snap.clickableNode != null && matchesAny(snap.ownAndChildText, DONE_KEYWORDS)
+                    if (target == ToggleTarget.MOBILE_DATA) {
+                        val confirmed = clickMobileDataConfirmDialogIfPresent()
+                        if (!confirmed) {
+                            handler.postDelayed({
+                                clickMobileDataConfirmDialogIfPresent()
+                            }, 280L)
+                        }
                     }
-                    if (doneBtn != null) {
-                        performTileClick(doneBtn, doneSnaps)
-                        handler.postDelayed({ finishAndCollapse(140L) }, 140L)
-                    } else {
-                        finishAndCollapse(120L)
-                    }
-                }, 220L)
+                    val afterConfirmDelay = if (target == ToggleTarget.MOBILE_DATA) 480L else 0L
+                    handler.postDelayed({
+                        val closedByDone = clickDialogDoneButton(screen.widthPx, screen.heightPx)
+                        if (!closedByDone) {
+                            try { service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) } catch (_: Throwable) { }
+                        }
+                        handler.postDelayed({ finishAndCollapse(100L) }, 400L)
+                    }, afterConfirmDelay)
+                }, waitBeforeConfirm)
+            } else if (attempt == 0) {
+                // Retry once after 260ms if DialogTransitionAnimator is still finishing
+                handler.postDelayed({
+                    handleInternetPanelSwitch(target, attempt = 1, onFallback = onFallback)
+                }, 260L)
             } else {
                 logger("Toggle $target: Internet switch not found, falling back")
-                collapseShade()
-                handler.postDelayed({
+                collapseShadeFully {
                     busy = false
                     onFallback()
-                }, 200L)
+                }
             }
         } catch (_: Throwable) {
             collapseShade()
             busy = false
             onFallback()
+        }
+    }
+
+    /**
+     * Handles both 1-tap Bluetooth tiles (HyperOS, One UI, Android 17) AND 2-step inline
+     * Bluetooth tile dialogs (`bluetooth_toggle` "Use Bluetooth" + `done_button` on Android 15/16).
+     */
+    private fun finishBluetoothAndCollapse(btBefore: Boolean, attempt: Int) {
+        val delay = if (attempt == 0) 260L else 420L
+        handler.postDelayed({
+            try {
+                // Fast path: if Bluetooth state already flipped (HyperOS 4, One UI, Android 17), collapse immediately!
+                val btNow = com.edgeflow.oho.core.compat.SecureSettingsHelper.isBluetoothEnabled(service)
+                if (btNow != btBefore) {
+                    collapseShadeFully { busy = false }
+                    return@postDelayed
+                }
+
+                val screen = ScreenMetricsHelper.read(service)
+                val roots = collectSystemUiRoots()
+                val snaps = ArrayList<NodeSnapshot>(64)
+                for (r in roots) collectSnapshots(r, snaps, screen.widthPx, screen.heightPx, 0)
+
+                val btDialogSwitch = snaps.firstOrNull { snap ->
+                    (snap.isCheckable || snap.className.contains("Switch", true)) && (
+                        snap.viewId.contains("bluetooth_toggle") ||
+                            snap.ownAndChildText.contains("use bluetooth") ||
+                            snap.ownAndChildText.contains("sử dụng bluetooth") ||
+                            snap.ownAndChildText.contains("bật bluetooth")
+                        )
+                }
+                if (btDialogSwitch != null) {
+                    val toggled = performTileClick(btDialogSwitch, snaps, preferGestureTap = true)
+                    logger("Toggle BLUETOOTH: inline dialog switch tapped=$toggled")
+                    handler.postDelayed({
+                        val closedByDone = clickDialogDoneButton(screen.widthPx, screen.heightPx)
+                        if (!closedByDone) {
+                            try { service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) } catch (_: Throwable) { }
+                        }
+                        handler.postDelayed({ finishAndCollapse(80L) }, 380L)
+                    }, 260L)
+                    return@postDelayed
+                }
+
+                // Wait once more for Android 15/16 500ms DialogTransitionAnimator before collapsing
+                if (attempt == 0) {
+                    finishBluetoothAndCollapse(btBefore, attempt = 1)
+                    return@postDelayed
+                }
+            } catch (_: Throwable) { }
+
+            collapseShadeFully {
+                busy = false
+            }
+        }, delay)
+    }
+
+    private fun clickDialogDoneButton(screenW: Int, screenH: Int): Boolean {
+        return try {
+            val doneRoots = collectSystemUiRoots()
+            val doneSnaps = ArrayList<NodeSnapshot>(64)
+            for (r in doneRoots) collectSnapshots(r, doneSnaps, screenW, screenH, 0)
+            val maxBtnW = (screenW * 0.48f).toInt()
+            val maxBtnH = (screenH * 0.12f).toInt()
+            val doneBtn = doneSnaps.filter { s ->
+                s.isClickable &&
+                    s.bounds.width() in 40..maxBtnW &&
+                    s.bounds.height() in 30..maxBtnH && (
+                        s.viewId.endsWith("done_button") ||
+                            matchesAny(s.ownText, DONE_KEYWORDS) ||
+                            matchesAny(s.ownAndChildText, DONE_KEYWORDS)
+                        )
+            }.minByOrNull { it.bounds.width() * it.bounds.height() }
+            if (doneBtn != null) {
+                performTileClick(doneBtn, doneSnaps, preferGestureTap = false)
+            } else {
+                false
+            }
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -186,7 +281,7 @@ class ControlCenterToggleAutomator(
         }, 260L)
     }
 
-    private fun clickMobileDataConfirmDialogIfPresent() {
+    private fun clickMobileDataConfirmDialogIfPresent(): Boolean {
         try {
             val screen = ScreenMetricsHelper.read(service)
             for (win in service.windows) {
@@ -203,19 +298,22 @@ class ControlCenterToggleAutomator(
                 val isMobileDialog = matchesAny(fullText, MOBILE_DATA_KEYWORDS)
                 if (!isMobileDialog) continue
 
-                val confirmBtn = snaps.firstOrNull {
-                    it.isClickable && (
-                        it.viewId.endsWith(":id/button1") ||
-                            matchesAny(it.ownAndChildText, CONFIRM_DATA_KEYWORDS)
-                        ) && !matchesAny(it.ownAndChildText, CANCEL_KEYWORDS)
-                }
+                val confirmBtn = snaps.filter {
+                    it.isClickable &&
+                        it.bounds.height() < (screen.heightPx * 0.14f).toInt() && (
+                            it.viewId.endsWith(":id/button1") ||
+                                matchesAny(it.ownText, CONFIRM_DATA_KEYWORDS) ||
+                                matchesAny(it.ownAndChildText, CONFIRM_DATA_KEYWORDS)
+                            ) && !matchesAny(it.ownAndChildText, CANCEL_KEYWORDS)
+                }.minByOrNull { it.bounds.width() * it.bounds.height() }
                 if (confirmBtn != null) {
                     logger("Auto-confirming mobile data dialog: '${confirmBtn.summary}'")
-                    performTileClick(confirmBtn, snaps)
-                    return
+                    performTileClick(confirmBtn, snaps, preferGestureTap = false)
+                    return true
                 }
             }
         } catch (_: Throwable) { }
+        return false
     }
 
     private fun finishAndCollapse(delayMs: Long) {
@@ -388,13 +486,15 @@ class ControlCenterToggleAutomator(
         return null
     }
 
-    private fun buildNodeOwnText(node: AccessibilityNodeInfo): String = buildString {
-        node.text?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
-        node.contentDescription?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            node.stateDescription?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
-        }
-    }.trim()
+    private fun buildNodeOwnText(node: AccessibilityNodeInfo): String = normalizeHyphens(
+        buildString {
+            node.text?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
+            node.contentDescription?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                node.stateDescription?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
+            }
+        }.trim()
+    )
 
     private fun buildAggregatedText(node: AccessibilityNodeInfo, maxDepth: Int): String {
         val sb = StringBuilder()
@@ -423,11 +523,22 @@ class ControlCenterToggleAutomator(
             val b = snap.bounds
             val reasonableTileSize = b.width() <= (screenW * 0.62f).toInt() &&
                 b.height() <= (screenH * 0.22f).toInt()
-            reasonableTileSize && matchesTargetKeywords(
-                target = target,
-                text = snap.ownAndChildText,
-                viewId = snap.viewId
-            )
+            // Never match secondary SSID/carrier subtitle (`app_label`) or a child of the combined "Internet" tile!
+            val isSecondarySubtitle = snap.viewId.endsWith("app_label") || snap.viewId.endsWith("secondary_label")
+            val parentClickableText = snap.clickableNode?.let { buildNodeOwnText(it).lowercase().trim() }.orEmpty()
+            val belongsToCombinedInternetTile =
+                (target == ToggleTarget.WIFI || target == ToggleTarget.MOBILE_DATA) && (
+                    parentClickableText.startsWith("internet") ||
+                        parentClickableText.startsWith("mạng và internet")
+                    )
+            reasonableTileSize &&
+                !isSecondarySubtitle &&
+                !belongsToCombinedInternetTile &&
+                matchesTargetKeywords(
+                    target = target,
+                    text = snap.ownAndChildText,
+                    viewId = snap.viewId
+                )
         }
         if (matched.isNotEmpty()) {
             return matched.sortedWith(
@@ -462,13 +573,23 @@ class ControlCenterToggleAutomator(
         return null
     }
 
-    private fun findInternetTile(snapshots: List<NodeSnapshot>): NodeSnapshot? {
-        return snapshots.firstOrNull { snap ->
+    private fun findInternetTile(
+        snapshots: List<NodeSnapshot>,
+        screenW: Int,
+        screenH: Int
+    ): NodeSnapshot? {
+        return snapshots.filter { snap ->
+            val b = snap.bounds
             snap.clickableNode != null &&
-                snap.bounds.width() > 60 &&
+                b.width() in 60..(screenW * 0.62f).toInt() &&
+                b.height() in 30..(screenH * 0.22f).toInt() &&
                 (matchesAny(snap.ownAndChildText, INTERNET_TILE_KEYWORDS) ||
                     snap.viewId.contains("internet"))
-        }
+        }.sortedWith(
+            compareByDescending<NodeSnapshot> { it.isCheckable }
+                .thenByDescending { it.isClickable }
+                .thenBy { it.bounds.width() * it.bounds.height() }
+        ).firstOrNull()
     }
 
     private fun findInternetDialogToggle(
@@ -482,14 +603,17 @@ class ControlCenterToggleAutomator(
                 snap.className.contains("Toggle", ignoreCase = true)
         }
         if (target == ToggleTarget.WIFI) {
-            // Direct switch labeled Wi-Fi or row containing Wi-Fi switch
-            switches.firstOrNull { matchesAny(it.ownAndChildText, WIFI_KEYWORDS) || it.viewId.contains("wifi") }
-                ?.let { return it }
+            // Direct switch id (`com.android.systemui:id/wifi_toggle`) or switch labeled Wi-Fi
+            switches.firstOrNull {
+                it.viewId.contains("wifi_toggle") ||
+                    it.viewId.contains("wifi") ||
+                    matchesAny(it.ownAndChildText, WIFI_KEYWORDS)
+            }?.let { return it }
             val wifiLabel = snapshots.firstOrNull {
-                matchesAny(it.ownText, WIFI_KEYWORDS) && !matchesAny(it.ownText, WIFI_EXCLUDES)
+                it.viewId.contains("wifi_toggle") ||
+                    (matchesAny(it.ownText, WIFI_KEYWORDS) && !matchesAny(it.ownText, WIFI_EXCLUDES))
             }
             if (wifiLabel != null) {
-                // Find switch vertically aligned with the "Wi-Fi" row
                 switches.minByOrNull { kotlin.math.abs(it.bounds.centerY() - wifiLabel.bounds.centerY()) }
                     ?.takeIf { kotlin.math.abs(it.bounds.centerY() - wifiLabel.bounds.centerY()) < 160 }
                     ?.let { return it }
@@ -497,7 +621,8 @@ class ControlCenterToggleAutomator(
             }
         } else if (target == ToggleTarget.MOBILE_DATA) {
             switches.firstOrNull {
-                matchesAny(it.ownAndChildText, MOBILE_DATA_KEYWORDS) ||
+                it.viewId.contains("mobile_toggle") ||
+                    matchesAny(it.ownAndChildText, MOBILE_DATA_KEYWORDS) ||
                     it.viewId.contains("mobile") || it.viewId.contains("cell")
             }?.let { return it }
             // In Android's Internet dialog, Mobile Data switch is the top switch (above Wi-Fi switch)
@@ -511,12 +636,14 @@ class ControlCenterToggleAutomator(
         return null
     }
 
-    private fun performTileClick(snap: NodeSnapshot, allSnapshots: List<NodeSnapshot>): Boolean {
+    private fun performTileClick(
+        snap: NodeSnapshot,
+        allSnapshots: List<NodeSnapshot>,
+        preferGestureTap: Boolean = false
+    ): Boolean {
         val density = service.resources.displayMetrics.density.coerceAtLeast(1f)
-        // If matched node is a standalone label inside a flat grid (e.g. HyperOS circular icon directly above label),
-        // also check for a spatially aligned clickable circle node right above it.
         val resolvedClickable = snap.clickableNode ?: findClickableIconAboveLabel(snap, allSnapshots, density)
-        if (resolvedClickable != null) {
+        if (!preferGestureTap && resolvedClickable != null) {
             val clickedByAction = try {
                 resolvedClickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             } catch (_: Throwable) {
@@ -526,7 +653,8 @@ class ControlCenterToggleAutomator(
         }
 
         val r = Rect()
-        (resolvedClickable ?: snap.node).getBoundsInScreen(r)
+        val boundsTarget = if (preferGestureTap) snap.node else (resolvedClickable ?: snap.node)
+        boundsTarget.getBoundsInScreen(r)
         if (r.width() <= 0 || r.height() <= 0) return false
 
         val isStandaloneLabel = resolvedClickable == null &&
@@ -534,16 +662,17 @@ class ControlCenterToggleAutomator(
             r.height() < (36f * density).toInt()
 
         val tapX = when {
+            preferGestureTap -> r.exactCenterX()
             isStandaloneLabel -> r.exactCenterX()
             r.width() > r.height() * 1.6f -> r.left + minOf(r.width() * 0.28f, r.height() * 0.55f)
             else -> r.exactCenterX()
         }
-        val tapY = if (isStandaloneLabel) {
+        val tapY = if (!preferGestureTap && isStandaloneLabel) {
             (r.top - 40f * density).coerceAtLeast(40f)
         } else {
             r.exactCenterY()
         }
-        dispatchTap(tapX, tapY, 45L)
+        dispatchTap(tapX, tapY, 55L)
         return true
     }
 
@@ -580,7 +709,10 @@ class ControlCenterToggleAutomator(
     }
 
     private fun dispatchTap(x: Float, y: Float, durationMs: Long) {
-        val path = Path().apply { moveTo(x, y) }
+        val path = Path().apply {
+            moveTo(x, y)
+            lineTo(x, y)
+        }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
             .build()
@@ -615,7 +747,7 @@ class ControlCenterToggleAutomator(
     companion object {
         private val WIFI_KEYWORDS = listOf("wi-fi", "wifi", "wlan")
         private val WIFI_EXCLUDES = listOf(
-            "hotspot", "điểm phát sóng", "tether", "wi-fi calling", "gọi qua wi-fi", "vowifi", "direct", "scanner"
+            "hotspot", "điểm phát sóng", "tether", "wi-fi calling", "gọi qua wi-fi", "vowifi", "direct", "scanner", "signal"
         )
 
         private val MOBILE_DATA_KEYWORDS = listOf(
@@ -632,17 +764,33 @@ class ControlCenterToggleAutomator(
         private val CONFIRM_DATA_KEYWORDS = listOf("turn on", "turn off", "bật", "tắt", "ok", "đồng ý")
         private val CANCEL_KEYWORDS = listOf("cancel", "hủy", "huỷ")
 
+        fun normalizeHyphens(input: String): String =
+            input
+                .replace('\u2010', '-')
+                .replace('\u2011', '-')
+                .replace('\u2012', '-')
+                .replace('\u2013', '-')
+                .replace('\u2212', '-')
+
         /** Pure keyword matcher exposed for unit testing. */
         fun matchesTargetKeywords(
             target: ToggleTarget,
             text: String,
             viewId: String
         ): Boolean {
-            val t = text.lowercase()
+            val t = normalizeHyphens(text).lowercase().trim()
             val id = viewId.lowercase()
             return when (target) {
                 ToggleTarget.WIFI -> {
-                    if (matchesAny(t, WIFI_EXCLUDES) || id.contains("hotspot") || id.contains("tether")) {
+                    // Never treat combined "Internet, <SSID_with_Wifi>" tile as a 1-click direct Wi-Fi tile!
+                    val isCombinedInternetTile = t.startsWith("internet") ||
+                        t.startsWith("mạng và internet") ||
+                        id.contains("internet")
+                    if (isCombinedInternetTile ||
+                        matchesAny(t, WIFI_EXCLUDES) ||
+                        id.contains("hotspot") ||
+                        id.contains("tether")
+                    ) {
                         false
                     } else {
                         matchesAny(t, WIFI_KEYWORDS) ||
@@ -653,7 +801,10 @@ class ControlCenterToggleAutomator(
                     }
                 }
                 ToggleTarget.MOBILE_DATA -> {
-                    if (matchesAny(t, MOBILE_DATA_EXCLUDES) || id.contains("saver")) {
+                    val isCombinedInternetTile = t.startsWith("internet") ||
+                        t.startsWith("mạng và internet") ||
+                        id.contains("internet")
+                    if (isCombinedInternetTile || matchesAny(t, MOBILE_DATA_EXCLUDES) || id.contains("saver")) {
                         false
                     } else {
                         matchesAny(t, MOBILE_DATA_KEYWORDS) ||

@@ -33,7 +33,7 @@ interface HandleGestureListener {
         slot: GestureSlot?,
         cancelled: Boolean
     )
-    fun onGestureTriggered(handle: HandleConfig, slot: GestureSlot)
+    fun onGestureTriggered(handle: HandleConfig, slot: GestureSlot, anchorRawY: Float)
     fun onGestureEnded(handle: HandleConfig, cancelled: Boolean)
 }
 
@@ -75,7 +75,7 @@ class GestureHandleView(
             if (fired != null) {
                 hasTriggeredHold = true
                 HapticHelper.perform(context, appConfig.longHaptic)
-                listener.onGestureTriggered(handleConfig, fired)
+                listener.onGestureTriggered(handleConfig, fired, anchorRawY)
                 listener.onGestureEnded(handleConfig, cancelled = false)
                 lastSlot = null
             }
@@ -236,7 +236,7 @@ class GestureHandleView(
                 lastSlot = null
                 when (ev) {
                     is GestureEvent.Triggered -> {
-                        listener.onGestureTriggered(handleConfig, ev.slot)
+                        listener.onGestureTriggered(handleConfig, ev.slot, anchorRawY)
                         listener.onGestureEnded(handleConfig, cancelled = false)
                     }
                     else -> {

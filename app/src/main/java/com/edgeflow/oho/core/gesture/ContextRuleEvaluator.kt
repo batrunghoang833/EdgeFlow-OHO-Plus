@@ -81,7 +81,12 @@ object ContextRuleEvaluator {
             return HandleLayoutMetrics(HandleDisplayState.HIDDEN, 0, 0, 0)
         }
 
-        val widthPx = (handle.widthDp * density).toInt().coerceAtLeast((6 * density).toInt())
+        val effectiveWidthDp = when {
+            ctx.isLandscape && config.landscapeMode == LandscapeMode.ACTIVE_SEPARATE -> handle.landscapeWidthDp
+            ctx.isLandscape && config.landscapeMode == LandscapeMode.SHRINK -> (handle.widthDp * 0.8f).coerceAtLeast(6f)
+            else -> handle.widthDp
+        }
+        val widthPx = (effectiveWidthDp * density).toInt().coerceAtLeast((6 * density).toInt())
 
         val baseHeightPct = when {
             ctx.isLandscape && config.landscapeMode == LandscapeMode.ACTIVE_SEPARATE -> handle.landscapeHeightPercent
