@@ -3,12 +3,14 @@ package com.edgeflow.oho.core.compat
 import com.edgeflow.oho.core.data.ConfigSerializer
 import com.edgeflow.oho.core.gesture.ContextRuleEvaluator
 import com.edgeflow.oho.core.gesture.ContextSnapshot
+import com.edgeflow.oho.core.gesture.HandleDisplayState
 import com.edgeflow.oho.core.model.EdgeFlowConfig
 import com.edgeflow.oho.core.model.LandscapeMode
 import com.edgeflow.oho.service.ControlCenterToggleAutomator
 import com.edgeflow.oho.service.ControlCenterToggleAutomator.ToggleTarget
 import com.edgeflow.oho.service.KeepAliveService
 import com.edgeflow.oho.service.overlay.QuickToolsOverlay
+import com.edgeflow.oho.service.overlay.RadialPieOverlay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -67,9 +69,12 @@ class SecureSettingsHelperTest {
 
         assertTrue(ControlCenterToggleAutomator.matchesTargetKeywords(ToggleTarget.MOBILE_DATA, "Mobile data, On", ""))
         assertTrue(ControlCenterToggleAutomator.matchesTargetKeywords(ToggleTarget.MOBILE_DATA, "Dữ liệu di động", ""))
+        assertFalse(ControlCenterToggleAutomator.matchesTargetKeywords(ToggleTarget.MOBILE_DATA, "Internet, T-Mobile", ""))
         assertFalse(ControlCenterToggleAutomator.matchesTargetKeywords(ToggleTarget.MOBILE_DATA, "Data Saver", ""))
 
         assertTrue(ControlCenterToggleAutomator.matchesTargetKeywords(ToggleTarget.BLUETOOTH, "Bluetooth, On", ""))
+        assertTrue(ControlCenterToggleAutomator.matchesTargetKeywords(ToggleTarget.BLUETOOTH, "Bluetooth.", ""))
+        assertFalse(ControlCenterToggleAutomator.matchesTargetKeywords(ToggleTarget.BLUETOOTH, "Bluetooth tethering", ""))
         assertTrue(ControlCenterToggleAutomator.matchesTargetKeywords(ToggleTarget.NFC, "NFC", ""))
     }
 
@@ -159,5 +164,29 @@ class SecureSettingsHelperTest {
         )
         assertEquals(54, portraitMetrics.widthPx) // 18dp * 3
         assertEquals(30, landscapeMetrics.widthPx) // 10dp * 3
+
+        val disabledCfg = parsed.copy(landscapeMode = LandscapeMode.DISABLE)
+        val hiddenMetrics = ContextRuleEvaluator.computeHandleMetrics(
+            handle = disabledCfg.handles.first(),
+            config = disabledCfg,
+            ctx = ContextSnapshot(isLandscape = true),
+            screenHeightPx = 1080,
+            density = 3f,
+            topInsetPx = 0,
+            bottomInsetPx = 40
+        )
+        assertEquals(HandleDisplayState.HIDDEN, hiddenMetrics.displayState)
+    }
+
+    @Test
+    fun radialPieOverlay_safeGeometryNeverCrashesInCompactLandscape() {
+        val (radius, anchorY) = RadialPieOverlay.computeSafeGeometry(
+            requestedRadiusPx = 510f, // 170dp at 3x density (would crash coerceIn on 1080px landscape!)
+            anchorY = 200f,
+            screenHeightPx = 1080,
+            density = 3f
+        )
+        assertTrue(radius <= 540f - 102f)
+        assertTrue(anchorY in radius..(1080f - radius))
     }
 }

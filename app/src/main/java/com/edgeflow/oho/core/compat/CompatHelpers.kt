@@ -8,9 +8,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Resources
 import android.graphics.Insets
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -20,6 +22,8 @@ import android.os.VibratorManager
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.LruCache
+import android.view.Display
+import android.view.Surface
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -41,39 +45,98 @@ data class ScreenInfo(
 object ScreenMetricsHelper {
     @Suppress("DEPRECATION")
     fun read(context: Context): ScreenInfo {
-        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+        val dmService = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val display = dmService?.getDisplay(Display.DEFAULT_DISPLAY)
+        val displayCtx = if (display != null) {
+            try { context.createDisplayContext(display) } catch (_: Throwable) { context }
+        } else {
+            context
+        }
+        val wm = (displayCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+            ?: (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager)
+        val density = displayCtx.resources.displayMetrics.density
+            .takeIf { it > 0f }
+            ?: context.resources.displayMetrics.density.coerceAtLeast(1f)
+
+        // Real display metrics from DisplayManagerService always reflect live orientation
+        // even when called from a non-visual AccessibilityService while Auto-Rotate is OFF.
+        val realDm = DisplayMetrics()
+        val hasRealDm = try {
+            if (display != null) {
+                display.getRealMetrics(realDm)
+                realDm.widthPixels > 0 && realDm.heightPixels > 0
+            } else false
+        } catch (_: Throwable) { false }
+
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val metrics = wm.currentWindowMetrics
-            val bounds: Rect = metrics.bounds
-            val insets: Insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+            val maxBounds: Rect = wm.maximumWindowMetrics.bounds
+            val curMetrics = wm.currentWindowMetrics
+            val insets: Insets = curMetrics.windowInsets.getInsetsIgnoringVisibility(
                 WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()
             )
-            val navInsets: Insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+            val navInsets: Insets = curMetrics.windowInsets.getInsetsIgnoringVisibility(
                 WindowInsets.Type.navigationBars()
             )
+
+            val rawW = if (hasRealDm) realDm.widthPixels else maxBounds.width()
+            val rawH = if (hasRealDm) realDm.heightPixels else maxBounds.height()
+            val rot = display?.rotation ?: Surface.ROTATION_0
+            // Cross-check display rotation if a Service WindowManager lags behind an Activity-locked rotation
+            val widthPx: Int
+            val heightPx: Int
+            if (hasRealDm) {
+                widthPx = rawW.coerceAtLeast(1)
+                heightPx = rawH.coerceAtLeast(1)
+            } else {
+                val expectLandscape = (rot == Surface.ROTATION_90 || rot == Surface.ROTATION_270)
+                if (expectLandscape && rawW < rawH) {
+                    widthPx = rawH.coerceAtLeast(1)
+                    heightPx = rawW.coerceAtLeast(1)
+                } else {
+                    widthPx = rawW.coerceAtLeast(1)
+                    heightPx = rawH.coerceAtLeast(1)
+                }
+            }
+            val isLandscape = widthPx > heightPx
             ScreenInfo(
-                widthPx = bounds.width().coerceAtLeast(1),
-                heightPx = bounds.height().coerceAtLeast(1),
-                density = density,
-                isLandscape = bounds.width() > bounds.height(),
-                topInsetPx = insets.top,
-                bottomInsetPx = navInsets.bottom
+                widthPx = widthPx,
+                heightPx = heightPx,
+                density = if (hasRealDm && realDm.density > 0f) realDm.density else density,
+                isLandscape = isLandscape,
+                topInsetPx = insets.top.coerceIn(0, (heightPx * 0.2f).toInt()),
+                bottomInsetPx = navInsets.bottom.coerceIn(0, (heightPx * 0.2f).toInt())
             )
         } else {
-            val dm = DisplayMetrics()
-            wm.defaultDisplay.getRealMetrics(dm)
+            if (!hasRealDm) {
+                wm.defaultDisplay.getRealMetrics(realDm)
+            }
             @SuppressLint("DiscouragedApi", "InternalInsetResource")
             val statusRes = context.resources.getIdentifier("status_bar_height", "dimen", "android")
             val topInset = if (statusRes > 0) context.resources.getDimensionPixelSize(statusRes) else 0
             ScreenInfo(
-                widthPx = dm.widthPixels.coerceAtLeast(1),
-                heightPx = dm.heightPixels.coerceAtLeast(1),
-                density = dm.density.coerceAtLeast(1f),
-                isLandscape = dm.widthPixels > dm.heightPixels,
+                widthPx = realDm.widthPixels.coerceAtLeast(1),
+                heightPx = realDm.heightPixels.coerceAtLeast(1),
+                density = realDm.density.coerceAtLeast(1f),
+                isLandscape = realDm.widthPixels > realDm.heightPixels,
                 topInsetPx = topInset,
                 bottomInsetPx = 0
             )
+        }
+    }
+
+    /**
+     * Reads the device's real integer brightness ceiling from Android framework resources
+     * (e.g. 4095 on Xiaomi Redmi Turbo 4 / HyperOS AMOLED panels, 255 on AOSP/Pixel).
+     */
+    @SuppressLint("DiscouragedApi")
+    fun hardwareMaxBrightness(): Int {
+        return try {
+            val sysRes = Resources.getSystem()
+            val resId = sysRes.getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android")
+            val max = if (resId != 0) sysRes.getInteger(resId) else 255
+            if (max in 255..65535) max else 255
+        } catch (_: Throwable) {
+            255
         }
     }
 

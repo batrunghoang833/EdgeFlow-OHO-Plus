@@ -74,7 +74,8 @@ class QuickLauncherOverlay(
             setOnClickListener { dismiss() }
         }
 
-        val cardWidth = minOf((screen.widthPx * 0.86f).toInt(), dp(336))
+        val cardWidth = minOf((screen.widthPx * (if (screen.isLandscape) 0.62f else 0.86f)).toInt(), dp(356))
+        val isLandscape = screen.isLandscape
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(14), dp(14), dp(12))
@@ -126,11 +127,66 @@ class QuickLauncherOverlay(
         header.addView(closeBtn)
         card.addView(header)
 
-        val grid = GridLayout(context).apply {
-            columnCount = ql.columns
+        var swipeCallback: ((Int) -> Unit)? = null
+        var swipeDownX = 0f
+        var swipeDownY = 0f
+        val gridContainer = object : FrameLayout(context) {
+            override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        swipeDownX = ev.rawX
+                        swipeDownY = ev.rawY
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = ev.rawX - swipeDownX
+                        val dy = ev.rawY - swipeDownY
+                        if (abs(dx) > dp(28) && abs(dx) > abs(dy) * 1.4f) {
+                            return true
+                        }
+                    }
+                }
+                return super.onInterceptTouchEvent(ev)
+            }
+
+            @SuppressLint("ClickableViewAccessibility")
+            override fun onTouchEvent(ev: MotionEvent): Boolean {
+                if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                    val dx = ev.rawX - swipeDownX
+                    if (abs(dx) > dp(36)) {
+                        swipeCallback?.invoke(if (dx < 0) 1 else -1)
+                        return true
+                    }
+                }
+                return true
+            }
+        }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
+            ).apply { topMargin = dp(if (isLandscape) 6 else 10) }
+        }
+        val grid = GridLayout(context).apply {
+            columnCount = ql.columns
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        if (isLandscape) {
+            val maxGridH = (screen.heightPx * 0.58f).toInt().coerceAtLeast(dp(120))
+            val scroll = android.widget.ScrollView(context).apply {
+                isVerticalScrollBarEnabled = false
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+                addView(grid)
+            }
+            gridContainer.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                minOf(maxGridH, dp(ql.rows * 68))
+            ).apply { topMargin = dp(6) }
+            gridContainer.addView(scroll)
+        } else {
+            gridContainer.addView(grid)
         }
         val dotsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -147,7 +203,7 @@ class QuickLauncherOverlay(
             setPadding(0, dp(20), 0, dp(20))
         }
         card.addView(statusText)
-        card.addView(grid)
+        card.addView(gridContainer)
         card.addView(dotsRow)
 
         val cardLp = FrameLayout.LayoutParams(cardWidth, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -205,10 +261,10 @@ class QuickLauncherOverlay(
                     val item = LinearLayout(context).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER
-                        setPadding(dp(4), dp(8), dp(4), dp(8))
+                        setPadding(dp(4), dp(if (isLandscape) 5 else 8), dp(4), dp(if (isLandscape) 5 else 8))
                         layoutParams = GridLayout.LayoutParams().apply {
                             width = 0
-                            height = dp(82)
+                            height = dp(if (isLandscape) 66 else 82)
                             columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
                             setMargins(dp(2), dp(2), dp(2), dp(2))
                         }
@@ -227,7 +283,8 @@ class QuickLauncherOverlay(
                         }
                     }
                     val icon = ImageView(context).apply {
-                        layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+                        val iconSz = dp(if (isLandscape) 34 else 42)
+                        layoutParams = LinearLayout.LayoutParams(iconSz, iconSz)
                         appCatalog.getAppIcon(pkg)?.let { setImageDrawable(it) }
                     }
                     val label = TextView(context).apply {
@@ -247,10 +304,11 @@ class QuickLauncherOverlay(
                     grid.addView(item)
                 }
 
-                // Fill empty grid cells to keep even column widths
-                val missing = pageSize - (end - start)
-                if (end - start < ql.columns && missing > 0) {
-                    for (k in 0 until (ql.columns - (end - start))) {
+                // Fill incomplete final row cells to keep even column widths
+                val countOnPage = end - start
+                val rem = countOnPage % ql.columns
+                if (rem != 0) {
+                    for (k in 0 until (ql.columns - rem)) {
                         val spacer = android.view.View(context).apply {
                             layoutParams = GridLayout.LayoutParams().apply {
                                 width = 0
@@ -299,26 +357,7 @@ class QuickLauncherOverlay(
 
             prevBtn.setOnClickListener { movePage(-1) }
             nextBtn.setOnClickListener { movePage(1) }
-
-            var startX = 0f
-            grid.setOnTouchListener { _, ev ->
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        startX = ev.rawX
-                        false
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        val dx = ev.rawX - startX
-                        if (abs(dx) > dp(42)) {
-                            if (dx < 0) movePage(1) else movePage(-1)
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    else -> false
-                }
-            }
+            swipeCallback = { delta -> movePage(delta) }
 
             renderPage(0)
         }

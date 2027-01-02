@@ -30,7 +30,8 @@ class TaskSwitcherOverlay(
     private val wm: WindowManager,
     private val appCatalog: AppCatalog,
     private val onOpenRecents: () -> Unit,
-    private val onPreviousApp: () -> Unit
+    private val onPreviousApp: () -> Unit,
+    private val onLaunchBankApp: ((String) -> Unit)? = null
 ) {
     private val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
     private var rootView: FrameLayout? = null
@@ -147,7 +148,11 @@ class TaskSwitcherOverlay(
                     }
                     setOnClickListener {
                         dismiss()
-                        appCatalog.launchApp(pkg)
+                        if (pkg in config.bankPackages && onLaunchBankApp != null) {
+                            onLaunchBankApp.invoke(pkg)
+                        } else {
+                            appCatalog.launchApp(pkg)
+                        }
                     }
                 }
                 val icon = ImageView(context).apply {

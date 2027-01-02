@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -52,11 +53,16 @@ class MainActivity : ComponentActivity() {
             val strings = remember(config.language) { AppStrings.resolve(config.language) }
             val context = LocalContext.current
 
-            var screen by remember { mutableStateOf(AppScreen.HOME) }
-            var selectedHandleId by remember { mutableStateOf("right_main") }
+            var screenName by rememberSaveable { mutableStateOf(AppScreen.HOME.name) }
+            val screen = remember(screenName) {
+                try { AppScreen.valueOf(screenName) } catch (_: Throwable) { AppScreen.HOME }
+            }
+            fun navigateTo(dest: AppScreen) { screenName = dest.name }
+            var selectedHandleId by rememberSaveable { mutableStateOf("right_main") }
+            var editorStartLandscape by rememberSaveable { mutableStateOf(false) }
 
             BackHandler(enabled = screen != AppScreen.HOME) {
-                screen = AppScreen.HOME
+                navigateTo(AppScreen.HOME)
             }
 
             var a11yEnabled by remember { mutableStateOf(PermissionChecker.isAccessibilityEnabled(context)) }
@@ -143,7 +149,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 },
                                 navigationIcon = {
-                                    IconButton(onClick = { screen = AppScreen.HOME }) {
+                                    IconButton(onClick = { navigateTo(AppScreen.HOME) }) {
                                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
                                     }
                                 },
@@ -163,6 +169,7 @@ class MainActivity : ComponentActivity() {
                             AppScreen.HOME -> HomeScreen(
                                 config = config,
                                 strings = strings,
+                                appCatalog = app.appCatalog,
                                 a11yEnabled = a11yEnabled,
                                 batteryIgnored = batteryIgnored,
                                 secureSettingsOk = secureSettingsOk,
@@ -193,7 +200,6 @@ class MainActivity : ComponentActivity() {
                                     KeepAliveService.sync(context, app.repository.config.value)
                                 },
                                 onEnterBankMode = {
-                                    val disabledSecure = SecureSettingsHelper.disableEdgeFlowAccessibility(context)
                                     val svc = EdgeFlowAccessibilityService.instance
                                     if (svc != null) {
                                         svc.enterBankMode(null)
@@ -203,7 +209,7 @@ class MainActivity : ComponentActivity() {
                                             if (strings.isVi) "Đã tắt Trợ năng thật — mở VNeID / MB Bank ngay!" else "Accessibility disabled for safe Bank/VNeID login!",
                                             Toast.LENGTH_SHORT
                                         ).show()
-                                    } else if (disabledSecure) {
+                                    } else if (SecureSettingsHelper.disableEdgeFlowAccessibility(context)) {
                                         a11yEnabled = false
                                         Toast.makeText(
                                             context,
@@ -231,19 +237,21 @@ class MainActivity : ComponentActivity() {
                                         })
                                     }
                                 },
-                                onSelectHandle = { handle ->
+                                onSelectHandle = { handle, openInLandscape ->
                                     selectedHandleId = handle.id
-                                    screen = AppScreen.HANDLES
+                                    editorStartLandscape = openInLandscape
+                                    navigateTo(AppScreen.HANDLES)
                                 },
-                                onOpenTools = { screen = AppScreen.TOOLS },
-                                onOpenStyle = { screen = AppScreen.STYLE },
-                                onOpenSystem = { screen = AppScreen.SYSTEM }
+                                onOpenTools = { navigateTo(AppScreen.TOOLS) },
+                                onOpenStyle = { navigateTo(AppScreen.STYLE) },
+                                onOpenSystem = { navigateTo(AppScreen.SYSTEM) }
                             )
                             AppScreen.HANDLES -> HandleEditorScreen(
                                 config = config,
                                 strings = strings,
                                 appCatalog = app.appCatalog,
                                 selectedHandleId = selectedHandleId,
+                                initialLandscape = editorStartLandscape,
                                 onSelectHandleId = { selectedHandleId = it },
                                 onUpdateConfig = { app.repository.update(it) }
                             )

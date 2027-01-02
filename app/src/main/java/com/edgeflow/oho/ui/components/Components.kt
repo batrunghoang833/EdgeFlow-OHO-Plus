@@ -45,6 +45,7 @@ import com.edgeflow.oho.core.model.ActionType
 import com.edgeflow.oho.core.model.EdgeSide
 import com.edgeflow.oho.core.model.GestureBinding
 import com.edgeflow.oho.core.model.HandleConfig
+import com.edgeflow.oho.core.model.LandscapeMode
 import com.edgeflow.oho.ui.i18n.AppStrings
 import kotlin.math.roundToInt
 
@@ -231,18 +232,26 @@ fun ColorPaletteRow(
 }
 
 /**
- * Interactive Samsung Good Lock miniature phone preview supporting BOTH Portrait and Landscape modes!
+ * Interactive Samsung Good Lock miniature phone preview supporting BOTH Portrait and Landscape modes,
+ * accurately mirroring `ContextRuleEvaluator` (`ACTIVE_SEPARATE`, `SHRINK`, and `DISABLE`).
  */
 @Composable
 fun PhoneHandlePreview(
     handles: List<HandleConfig>,
     selectedHandleId: String? = null,
     isVi: Boolean = true,
-    initialLandscape: Boolean = false,
+    landscapeMode: LandscapeMode = LandscapeMode.ACTIVE_SEPARATE,
+    controlledLandscape: Boolean? = null,
     onOrientationChanged: ((Boolean) -> Unit)? = null,
     onSelectHandle: (HandleConfig) -> Unit
 ) {
-    var landscape by remember(initialLandscape) { mutableStateOf(initialLandscape) }
+    var internalLandscape by remember { mutableStateOf(false) }
+    val landscape = controlledLandscape ?: internalLandscape
+
+    fun setLandscape(value: Boolean) {
+        internalLandscape = value
+        onOrientationChanged?.invoke(value)
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -258,19 +267,13 @@ fun PhoneHandlePreview(
                     selected = !landscape,
                     icon = Icons.Rounded.StayCurrentPortrait,
                     label = if (isVi) "Màn hình dọc" else "Portrait",
-                    onClick = {
-                        landscape = false
-                        onOrientationChanged?.invoke(false)
-                    }
+                    onClick = { setLandscape(false) }
                 )
                 PreviewModeChip(
                     selected = landscape,
                     icon = Icons.Rounded.StayCurrentLandscape,
                     label = if (isVi) "Xoay ngang" else "Landscape",
-                    onClick = {
-                        landscape = true
-                        onOrientationChanged?.invoke(true)
-                    }
+                    onClick = { setLandscape(true) }
                 )
             }
         }
@@ -287,6 +290,7 @@ fun PhoneHandlePreview(
             val screenColor = MaterialTheme.colorScheme.background
             val phoneWidth = if (landscape) 244.dp else 124.dp
             val phoneHeight = if (landscape) 118.dp else 212.dp
+            val hiddenInLandscape = landscape && landscapeMode == LandscapeMode.DISABLE
 
             Box(
                 modifier = Modifier
@@ -301,7 +305,7 @@ fun PhoneHandlePreview(
                     modifier = Modifier
                         .align(if (landscape) Alignment.CenterStart else Alignment.TopCenter)
                         .padding(
-                            start = if (landscape) 14.dp else 0.dp,
+                            start = if (landscape) 16.dp else 0.dp,
                             top = if (landscape) 0.dp else 7.dp
                         )
                         .size(6.dp)
@@ -319,61 +323,88 @@ fun PhoneHandlePreview(
                         .background(frameColor.copy(alpha = 0.7f))
                 )
 
-                val selectedOutlineColor = MaterialTheme.colorScheme.primary
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val w = size.width
-                    val h = size.height
-                    val inset = 3.5.dp.toPx()
-                    val vInset = if (landscape) 12.dp.toPx() else 18.dp.toPx()
-                    val usableH = (h - vInset * 2f).coerceAtLeast(32f)
-                    for (handle in handles) {
-                        if (!handle.enabled) continue
-                        val hPct = if (landscape) handle.landscapeHeightPercent else handle.heightPercent
-                        val pPct = if (landscape) handle.landscapePositionPercent else handle.positionPercent
-                        val wDp = if (landscape) handle.landscapeWidthDp else handle.widthDp
+                if (hiddenInLandscape) {
+                    Text(
+                        text = if (isVi) "Đang tắt khi xoay ngang" else "Disabled in Landscape",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                } else {
+                    val selectedOutlineColor = MaterialTheme.colorScheme.primary
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val w = size.width
+                        val h = size.height
+                        val inset = 3.5.dp.toPx()
+                        val vInset = if (landscape) 10.dp.toPx() else 18.dp.toPx()
+                        val usableH = (h - vInset * 2f).coerceAtLeast(32f)
+                        for (handle in handles) {
+                            if (!handle.enabled) continue
+                            val hPct = when {
+                                landscape && landscapeMode == LandscapeMode.ACTIVE_SEPARATE -> handle.landscapeHeightPercent
+                                landscape && landscapeMode == LandscapeMode.SHRINK -> handle.heightPercent * 0.65f
+                                else -> handle.heightPercent
+                            }
+                            val pPct = when {
+                                landscape && landscapeMode == LandscapeMode.ACTIVE_SEPARATE -> handle.landscapePositionPercent
+                                else -> handle.positionPercent
+                            }
+                            val wDp = when {
+                                landscape && landscapeMode == LandscapeMode.ACTIVE_SEPARATE -> handle.landscapeWidthDp
+                                landscape && landscapeMode == LandscapeMode.SHRINK -> (handle.widthDp * 0.8f).coerceAtLeast(6f)
+                                else -> handle.widthDp
+                            }
 
-                        val pillH = (usableH * (hPct / 100f)).coerceIn(16.dp.toPx(), usableH * 0.94f)
-                        val cy = (vInset + usableH * (pPct / 100f))
-                            .coerceIn(vInset + pillH / 2f, h - vInset - pillH / 2f)
-                        val pillW = (wDp * 0.45f).dp.toPx().coerceIn(5.dp.toPx(), 10.dp.toPx())
-                        val x = if (handle.side == EdgeSide.LEFT) inset else w - inset - pillW
-                        val alpha = if (handle.opacityPercent == 0) 0.38f else (handle.opacityPercent / 100f).coerceIn(0.65f, 1f)
-                        val baseColor = Color(handle.colorArgb).copy(alpha = alpha)
-                        drawRoundRect(
-                            color = baseColor,
-                            topLeft = Offset(x, cy - pillH / 2f),
-                            size = Size(pillW, pillH),
-                            cornerRadius = CornerRadius(pillW / 2f, pillW / 2f)
-                        )
-                        if (handle.id == selectedHandleId) {
+                            val pillH = (usableH * (hPct / 100f)).coerceIn(14.dp.toPx(), usableH * 0.94f)
+                            val cy = (vInset + usableH * (pPct / 100f))
+                                .coerceIn(vInset + pillH / 2f, h - vInset - pillH / 2f)
+                            val pillW = (wDp * 0.38f).dp.toPx().coerceIn(4.5.dp.toPx(), 12.dp.toPx())
+                            val x = if (handle.side == EdgeSide.LEFT) inset else w - inset - pillW
+                            val alpha = if (handle.opacityPercent == 0) 0.38f else (handle.opacityPercent / 100f).coerceIn(0.65f, 1f)
+                            val baseColor = Color(handle.colorArgb).copy(alpha = alpha)
                             drawRoundRect(
-                                color = selectedOutlineColor,
-                                topLeft = Offset(x - 1.5.dp.toPx(), cy - pillH / 2f - 1.5.dp.toPx()),
-                                size = Size(pillW + 3.dp.toPx(), pillH + 3.dp.toPx()),
-                                cornerRadius = CornerRadius(pillW, pillW),
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx())
+                                color = baseColor,
+                                topLeft = Offset(x, cy - pillH / 2f),
+                                size = Size(pillW, pillH),
+                                cornerRadius = CornerRadius(pillW / 2f, pillW / 2f)
                             )
+                            if (handle.id == selectedHandleId) {
+                                drawRoundRect(
+                                    color = selectedOutlineColor,
+                                    topLeft = Offset(x - 1.5.dp.toPx(), cy - pillH / 2f - 1.5.dp.toPx()),
+                                    size = Size(pillW + 3.dp.toPx(), pillH + 3.dp.toPx()),
+                                    cornerRadius = CornerRadius(pillW, pillW),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx())
+                                )
+                            }
                         }
                     }
-                }
 
-                // Touch targets for tapping handles in preview
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val maxH = maxHeight
-                    for (handle in handles) {
-                        if (!handle.enabled) continue
-                        val hPct = if (landscape) handle.landscapeHeightPercent else handle.heightPercent
-                        val pPct = if (landscape) handle.landscapePositionPercent else handle.positionPercent
-                        val hDp = (maxH * (hPct / 100f)).coerceIn(20.dp, maxH * 0.90f)
-                        val yDp = (maxH * (pPct / 100f) - hDp / 2f).coerceIn(0.dp, maxH - hDp)
-                        Box(
-                            modifier = Modifier
-                                .offset(y = yDp)
-                                .align(if (handle.side == EdgeSide.LEFT) Alignment.TopStart else Alignment.TopEnd)
-                                .width(28.dp)
-                                .height(hDp)
-                                .clickable { onSelectHandle(handle) }
-                        )
+                    // Touch targets for tapping handles in preview
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val maxH = maxHeight
+                        for (handle in handles) {
+                            if (!handle.enabled) continue
+                            val hPct = when {
+                                landscape && landscapeMode == LandscapeMode.ACTIVE_SEPARATE -> handle.landscapeHeightPercent
+                                landscape && landscapeMode == LandscapeMode.SHRINK -> handle.heightPercent * 0.65f
+                                else -> handle.heightPercent
+                            }
+                            val pPct = when {
+                                landscape && landscapeMode == LandscapeMode.ACTIVE_SEPARATE -> handle.landscapePositionPercent
+                                else -> handle.positionPercent
+                            }
+                            val hDp = (maxH * (hPct / 100f)).coerceIn(20.dp, maxH * 0.90f)
+                            val yDp = (maxH * (pPct / 100f) - hDp / 2f).coerceIn(0.dp, maxH - hDp)
+                            Box(
+                                modifier = Modifier
+                                    .offset(y = yDp)
+                                    .align(if (handle.side == EdgeSide.LEFT) Alignment.TopStart else Alignment.TopEnd)
+                                    .width(28.dp)
+                                    .height(hDp)
+                                    .clickable { onSelectHandle(handle) }
+                            )
+                        }
                     }
                 }
             }

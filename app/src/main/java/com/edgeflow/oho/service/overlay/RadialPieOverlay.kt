@@ -52,7 +52,12 @@ class RadialPieOverlay(
         val screen = ScreenMetricsHelper.read(context)
         val strings = AppStrings.resolve(config.language)
         val accent = config.animationColorArgb.toInt()
-        val radiusPx = config.pieMenu.radiusDp * density
+        val (safeRadiusPx, safeAnchorY) = computeSafeGeometry(
+            requestedRadiusPx = config.pieMenu.radiusDp * density,
+            anchorY = anchorY,
+            screenHeightPx = screen.heightPx,
+            density = density
+        )
 
         val backdrop = object : FrameLayout(context) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -70,8 +75,8 @@ class RadialPieOverlay(
         val pieView = PieCanvasView(
             context = context,
             side = side,
-            anchorY = anchorY.coerceIn(radiusPx + 40f * density, screen.heightPx - radiusPx - 40f * density),
-            radiusPx = radiusPx,
+            anchorY = safeAnchorY,
+            radiusPx = safeRadiusPx,
             items = items,
             accent = accent,
             labelResolver = { binding -> strings.actionLabel(binding.action) },
@@ -114,6 +119,31 @@ class RadialPieOverlay(
         rootView = null
         SafeWindowManager.removeView(wm, v)
     }
+
+    companion object {
+        /**
+         * Safely clamps radial radius and vertical center so Landscape screens never throw
+         * `IllegalArgumentException` from `coerceIn` when `2 * radius > screenHeight`.
+         */
+        fun computeSafeGeometry(
+            requestedRadiusPx: Float,
+            anchorY: Float,
+            screenHeightPx: Int,
+            density: Float
+        ): Pair<Float, Float> {
+            val pad = 34f * density
+            val maxRadius = ((screenHeightPx * 0.5f) - pad).coerceAtLeast(64f * density)
+            val safeRadius = requestedRadiusPx.coerceIn(64f * density, maxRadius)
+            val minY = safeRadius + pad
+            val maxY = screenHeightPx - safeRadius - pad
+            val safeAnchor = if (maxY >= minY) {
+                (if (anchorY > 0f) anchorY else screenHeightPx * 0.5f).coerceIn(minY, maxY)
+            } else {
+                screenHeightPx * 0.5f
+            }
+            return safeRadius to safeAnchor
+        }
+    }
 }
 
 @SuppressLint("ViewConstructor")
@@ -152,7 +182,8 @@ private class PieCanvasView(
         val cy = anchorY
 
         val n = items.size
-        val effectiveRadius = if (n >= 7) maxOf(radiusPx, 138f * density) else radiusPx
+        val maxFitRadius = ((height * 0.5f) - 34f * density).coerceAtLeast(64f * density)
+        val effectiveRadius = if (n >= 7) maxOf(radiusPx, 138f * density).coerceAtMost(maxFitRadius) else radiusPx.coerceAtMost(maxFitRadius)
 
         // Subtle arc guide
         ringPaint.color = Color.argb(65, 255, 255, 255)

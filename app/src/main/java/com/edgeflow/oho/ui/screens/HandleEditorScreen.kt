@@ -1,5 +1,6 @@
 package com.edgeflow.oho.ui.screens
 
+import android.content.res.Configuration
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -11,10 +12,12 @@ import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -30,13 +33,22 @@ fun HandleEditorScreen(
     strings: AppStrings,
     appCatalog: AppCatalog,
     selectedHandleId: String,
+    initialLandscape: Boolean = false,
     onSelectHandleId: (String) -> Unit,
     onUpdateConfig: ((EdgeFlowConfig) -> EdgeFlowConfig) -> Unit
 ) {
     val context = LocalContext.current
+    val deviceLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val handle = config.handleById(selectedHandleId) ?: config.handles.first()
     var editingSlot by remember { mutableStateOf<GestureSlot?>(null) }
-    var editingLandscape by remember { mutableStateOf(false) }
+    var editingLandscape by rememberSaveable(initialLandscape) {
+        mutableStateOf(initialLandscape || deviceLandscape)
+    }
+
+    // Automatically sync preview mode if the user physically rotates the phone while editing
+    LaunchedEffect(deviceLandscape) {
+        if (deviceLandscape) editingLandscape = true
+    }
 
     editingSlot?.let { slot ->
         ActionPickerDialog(
@@ -106,13 +118,14 @@ fun HandleEditorScreen(
             }
         }
 
-        // Interactive Portrait / Landscape live preview
+        // Unified Live Preview + Direct Size & Position Sliders (Portrait OR Landscape synced 1:1!)
         SectionCard {
             PhoneHandlePreview(
                 handles = config.handles,
                 selectedHandleId = handle.id,
                 isVi = strings.isVi,
-                initialLandscape = editingLandscape,
+                landscapeMode = config.landscapeMode,
+                controlledLandscape = editingLandscape,
                 onOrientationChanged = { editingLandscape = it },
                 onSelectHandle = { onSelectHandleId(it.id) }
             )
@@ -122,9 +135,138 @@ fun HandleEditorScreen(
                 checked = handle.enabled,
                 onCheckedChange = { on -> mutateHandle { it.copy(enabled = on) } }
             )
+            OneUiInsetDivider(startIndent = 0.dp)
+            Spacer(Modifier.height(6.dp))
+
+            if (!editingLandscape) {
+                // Portrait Sliders (live-updates Portrait phone preview right above!)
+                Text(
+                    if (strings.isVi) "Kích thước & Vị trí (Màn hình dọc)" else "Portrait Size & Position",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+                LabeledSlider(
+                    label = strings.widthDp,
+                    value = handle.widthDp,
+                    valueText = "${handle.widthDp.fmtInt()} dp",
+                    range = 6f..34f,
+                    onValueChange = { v -> mutateHandle { it.copy(widthDp = v) } }
+                )
+                LabeledSlider(
+                    label = strings.heightPct,
+                    value = handle.heightPercent,
+                    valueText = "${handle.heightPercent.fmtInt()}%",
+                    range = 10f..88f,
+                    onValueChange = { v -> mutateHandle { it.copy(heightPercent = v) } }
+                )
+                LabeledSlider(
+                    label = strings.positionPct,
+                    value = handle.positionPercent,
+                    valueText = "${handle.positionPercent.fmtInt()}%",
+                    range = 8f..95f,
+                    onValueChange = { v -> mutateHandle { it.copy(positionPercent = v) } }
+                )
+            } else {
+                // Landscape Mode + Sliders (live-updates horizontal phone preview right above!)
+                Text(
+                    if (strings.isVi) "Chế độ & Vị trí khi xoay ngang (Landscape)" else "Landscape Mode & Handle Position",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (m in LandscapeMode.entries) {
+                        FilterChip(
+                            selected = config.landscapeMode == m,
+                            onClick = { onUpdateConfig { it.copy(landscapeMode = m) } },
+                            label = { Text(strings.landscapeModeLabel(m)) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                when (config.landscapeMode) {
+                    LandscapeMode.ACTIVE_SEPARATE -> {
+                        LabeledSlider(
+                            label = if (strings.isVi) "Độ dày vùng chạm ngang" else "Landscape touch width",
+                            value = handle.landscapeWidthDp,
+                            valueText = "${handle.landscapeWidthDp.fmtInt()} dp",
+                            range = 6f..36f,
+                            onValueChange = { v -> mutateHandle { it.copy(landscapeWidthDp = v) } }
+                        )
+                        LabeledSlider(
+                            label = if (strings.isVi) "Chiều dài tay nắm ngang" else "Landscape handle height",
+                            value = handle.landscapeHeightPercent,
+                            valueText = "${handle.landscapeHeightPercent.fmtInt()}%",
+                            range = 12f..88f,
+                            onValueChange = { v -> mutateHandle { it.copy(landscapeHeightPercent = v) } }
+                        )
+                        LabeledSlider(
+                            label = if (strings.isVi) "Vị trí dọc khi xoay ngang" else "Landscape vertical position",
+                            value = handle.landscapePositionPercent,
+                            valueText = "${handle.landscapePositionPercent.fmtInt()}%",
+                            range = 10f..92f,
+                            onValueChange = { v -> mutateHandle { it.copy(landscapePositionPercent = v) } }
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        OutlinedButton(
+                            onClick = {
+                                val oppositeSide = if (handle.side == EdgeSide.LEFT) EdgeSide.RIGHT else EdgeSide.LEFT
+                                onUpdateConfig { cfg ->
+                                    cfg.copy(handles = cfg.handles.map { h ->
+                                        if (h.side == oppositeSide && h.slot == handle.slot) {
+                                            h.copy(
+                                                landscapeWidthDp = handle.landscapeWidthDp,
+                                                landscapeHeightPercent = handle.landscapeHeightPercent,
+                                                landscapePositionPercent = handle.landscapePositionPercent
+                                            )
+                                        } else h
+                                    })
+                                }
+                                Toast.makeText(
+                                    context,
+                                    if (strings.isVi) "Đã đồng bộ kích thước ngang sang cạnh đối diện!"
+                                    else "Synced landscape size to opposite side!",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (strings.isVi) "Đồng bộ kích thước ngang sang cạnh đối diện" else "Sync landscape size to opposite side")
+                        }
+                    }
+                    LandscapeMode.SHRINK -> {
+                        Text(
+                            if (strings.isVi)
+                                "Đang ở chế độ tự động thu nhỏ (65% chiều dài dọc). Chọn 'Kích thước riêng' ở trên để tự kéo thanh trượt riêng cho màn hình ngang."
+                            else
+                                "Auto-shrink mode (65% of portrait height). Select 'Separate landscape size' above to customize sliders independently.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
+                    LandscapeMode.DISABLE -> {
+                        Text(
+                            if (strings.isVi)
+                                "Tay nắm đang TẮT khi xoay ngang (chống chạm nhầm khi chơi game). Chọn 'Kích thước riêng' ở trên để bật và chỉnh thanh trượt ngang."
+                            else
+                                "Handles are disabled in Landscape. Select 'Separate landscape size' above to enable and customize.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
+                }
+            }
         }
 
-        // Gestures card (6 slots with uniform 38dp One UI squircle icons)
+        // Gestures card (6 slots with uniform 36dp One UI squircle icons)
         SectionCard(title = strings.gesturesTitle) {
             Text(
                 strings.shortSwipeTitle,
@@ -177,95 +319,6 @@ fun HandleEditorScreen(
                 Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(strings.copyToOpposite)
-            }
-        }
-
-        // Portrait Geometry & Appearance
-        SectionCard(title = if (strings.isVi) "Kích thước màn hình dọc (Portrait)" else "Portrait Handle Size & Position") {
-            LabeledSlider(
-                label = strings.widthDp,
-                value = handle.widthDp,
-                valueText = "${handle.widthDp.fmtInt()} dp",
-                range = 6f..30f,
-                onValueChange = { v ->
-                    editingLandscape = false
-                    mutateHandle { it.copy(widthDp = v) }
-                }
-            )
-            LabeledSlider(
-                label = strings.heightPct,
-                value = handle.heightPercent,
-                valueText = "${handle.heightPercent.fmtInt()}%",
-                range = 10f..88f,
-                onValueChange = { v ->
-                    editingLandscape = false
-                    mutateHandle { it.copy(heightPercent = v) }
-                }
-            )
-            LabeledSlider(
-                label = strings.positionPct,
-                value = handle.positionPercent,
-                valueText = "${handle.positionPercent.fmtInt()}%",
-                range = 8f..95f,
-                onValueChange = { v ->
-                    editingLandscape = false
-                    mutateHandle { it.copy(positionPercent = v) }
-                }
-            )
-        }
-
-        // Full Landscape Handle Customization Section
-        SectionCard(title = if (strings.isVi) "Điều chỉnh màn hình nằm ngang (Landscape)" else "Landscape Handle Customization") {
-            Text(
-                strings.landscapeModeTitle,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(bottom = 6.dp)
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (m in LandscapeMode.entries) {
-                    FilterChip(
-                        selected = config.landscapeMode == m,
-                        onClick = {
-                            editingLandscape = true
-                            onUpdateConfig { it.copy(landscapeMode = m) }
-                        },
-                        label = { Text(strings.landscapeModeLabel(m)) }
-                    )
-                }
-            }
-            if (config.landscapeMode == LandscapeMode.ACTIVE_SEPARATE) {
-                Spacer(Modifier.height(6.dp))
-                LabeledSlider(
-                    label = if (strings.isVi) "Độ dày vùng chạm ngang" else "Landscape touch width",
-                    value = handle.landscapeWidthDp,
-                    valueText = "${handle.landscapeWidthDp.fmtInt()} dp",
-                    range = 6f..30f,
-                    onValueChange = { v ->
-                        editingLandscape = true
-                        mutateHandle { it.copy(landscapeWidthDp = v) }
-                    }
-                )
-                LabeledSlider(
-                    label = if (strings.isVi) "Chiều dài tay nắm ngang" else "Landscape handle height",
-                    value = handle.landscapeHeightPercent,
-                    valueText = "${handle.landscapeHeightPercent.fmtInt()}%",
-                    range = 12f..88f,
-                    onValueChange = { v ->
-                        editingLandscape = true
-                        mutateHandle { it.copy(landscapeHeightPercent = v) }
-                    }
-                )
-                LabeledSlider(
-                    label = if (strings.isVi) "Vị trí dọc khi xoay ngang" else "Landscape vertical position",
-                    value = handle.landscapePositionPercent,
-                    valueText = "${handle.landscapePositionPercent.fmtInt()}%",
-                    range = 10f..92f,
-                    onValueChange = { v ->
-                        editingLandscape = true
-                        mutateHandle { it.copy(landscapePositionPercent = v) }
-                    }
-                )
             }
         }
 

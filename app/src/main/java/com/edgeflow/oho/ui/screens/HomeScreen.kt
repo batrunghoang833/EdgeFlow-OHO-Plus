@@ -10,13 +10,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.edgeflow.oho.core.compat.AppCatalog
 import com.edgeflow.oho.core.model.ActionType
 import com.edgeflow.oho.core.model.EdgeFlowConfig
 import com.edgeflow.oho.core.model.EdgeSide
@@ -43,6 +49,7 @@ import com.edgeflow.oho.ui.i18n.AppStrings
 fun HomeScreen(
     config: EdgeFlowConfig,
     strings: AppStrings,
+    appCatalog: AppCatalog,
     a11yEnabled: Boolean,
     batteryIgnored: Boolean,
     secureSettingsOk: Boolean,
@@ -52,11 +59,20 @@ fun HomeScreen(
     onEnterBankMode: () -> Unit,
     onRestoreAccessibility: () -> Unit,
     onToggleHandleSide: (EdgeSide, Boolean) -> Unit,
-    onSelectHandle: (HandleConfig) -> Unit,
+    onSelectHandle: (HandleConfig, Boolean) -> Unit,
     onOpenTools: () -> Unit,
     onOpenStyle: () -> Unit,
     onOpenSystem: () -> Unit
 ) {
+    val context = LocalContext.current
+    val versionTag = remember(context) {
+        try {
+            "v" + (context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.2.1")
+        } catch (_: Throwable) {
+            "v2.2.1"
+        }
+    }
+    var previewLandscape by remember { mutableStateOf(false) }
     val leftMain = config.handles.firstOrNull { it.side == EdgeSide.LEFT && it.slot == HandleSlot.MAIN }
     val rightMain = config.handles.firstOrNull { it.side == EdgeSide.RIGHT && it.slot == HandleSlot.MAIN }
     val isActive = config.masterEnabled && !config.paused && a11yEnabled
@@ -80,9 +96,9 @@ fun HomeScreen(
                 !config.masterEnabled -> strings.masterOff
                 config.paused -> strings.pausedLabel
                 secureSettingsOk && usageStatsOk ->
-                    if (strings.isVi) "v2.2.0 · 120Hz · Tự tắt & tự bật lại Ngân hàng"
-                    else "v2.2.0 · 120Hz · Auto Bank Switch Ready"
-                else -> "v2.2.0 · One Hand Operation +"
+                    if (strings.isVi) "$versionTag · 120Hz · Tự tắt & tự bật lại Ngân hàng"
+                    else "$versionTag · 120Hz · Auto Bank Switch Ready"
+                else -> "$versionTag · One Hand Operation +"
             }
             Text(
                 text = subtitle,
@@ -242,7 +258,10 @@ fun HomeScreen(
             PhoneHandlePreview(
                 handles = config.handles,
                 isVi = strings.isVi,
-                onSelectHandle = onSelectHandle
+                landscapeMode = config.landscapeMode,
+                controlledLandscape = previewLandscape,
+                onOrientationChanged = { previewLandscape = it },
+                onSelectHandle = { onSelectHandle(it, previewLandscape) }
             )
             Spacer(Modifier.height(6.dp))
             Text(
@@ -257,11 +276,11 @@ fun HomeScreen(
             if (leftMain != null) {
                 OneUiHandleEntryRow(
                     title = if (strings.isVi) "Tay nắm trái" else "Left handle",
-                    subtitle = strings.bindingDisplayName(leftMain.bindingFor(GestureSlot.SHORT_STRAIGHT)) { it },
+                    subtitle = strings.bindingDisplayName(leftMain.bindingFor(GestureSlot.SHORT_STRAIGHT)) { appCatalog.getAppLabel(it) },
                     enabled = leftMain.enabled,
                     tint = Color(0xFF387AFF),
                     onToggle = { onToggleHandleSide(EdgeSide.LEFT, it) },
-                    onClick = { onSelectHandle(leftMain) }
+                    onClick = { onSelectHandle(leftMain, previewLandscape) }
                 )
             }
             if (leftMain != null && rightMain != null) {
@@ -270,11 +289,11 @@ fun HomeScreen(
             if (rightMain != null) {
                 OneUiHandleEntryRow(
                     title = if (strings.isVi) "Tay nắm phải" else "Right handle",
-                    subtitle = strings.bindingDisplayName(rightMain.bindingFor(GestureSlot.SHORT_STRAIGHT)) { it },
+                    subtitle = strings.bindingDisplayName(rightMain.bindingFor(GestureSlot.SHORT_STRAIGHT)) { appCatalog.getAppLabel(it) },
                     enabled = rightMain.enabled,
                     tint = Color(0xFF00B8D4),
                     onToggle = { onToggleHandleSide(EdgeSide.RIGHT, it) },
-                    onClick = { onSelectHandle(rightMain) }
+                    onClick = { onSelectHandle(rightMain, previewLandscape) }
                 )
             }
         }
@@ -286,7 +305,7 @@ fun HomeScreen(
                 tint = Color(0xFF387AFF),
                 title = if (strings.isVi) "Tay nắm phụ & Màn hình nằm ngang" else "Extra Handles & Landscape Layout",
                 subtitle = if (strings.isVi) "6 vùng chạm, kích thước & vị trí riêng khi xoay ngang" else "6 zones, dedicated landscape size & position",
-                onClick = { onSelectHandle(rightMain ?: config.handles.first()) }
+                onClick = { onSelectHandle(rightMain ?: config.handles.first(), true) }
             )
             OneUiInsetDivider()
             OneUiNavRow(

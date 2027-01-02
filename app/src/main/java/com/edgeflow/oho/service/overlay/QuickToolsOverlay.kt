@@ -136,21 +136,22 @@ class QuickToolsOverlay(
         }
 
         // Live widget references for real-time ContentObserver & BroadcastReceiver sync
+        val hwMaxBrightness = ScreenMetricsHelper.hardwareMaxBrightness()
         var brightSliderRef: PillSliderView? = null
         var autoBtnRef: TextView? = null
         var volSliderRef: PillSliderView? = null
         var speakerIconRef: QuickPanelHeaderIconView? = null
         var soundTileUpdater: (() -> Unit)? = null
 
-        fun readBrightnessValue(): Int {
+        fun readBrightnessValue(maxScale: Int): Int {
             val rawInt = try {
                 Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, -1)
             } catch (_: Throwable) { -1 }
-            if (rawInt in 0..4095) return rawInt
+            if (rawInt in 0..65535) return rawInt
             val rawFloat = try {
                 Settings.System.getFloat(context.contentResolver, "screen_brightness_float", -1f)
             } catch (_: Throwable) { -1f }
-            return if (rawFloat in 0f..1f) (rawFloat * 255f).roundToInt() else 128
+            return if (rawFloat in 0f..1f) (rawFloat * maxScale).roundToInt() else (maxScale / 2)
         }
 
         fun readBrightnessAuto(): Boolean = try {
@@ -175,9 +176,15 @@ class QuickToolsOverlay(
         fun syncBrightnessFromSystem() {
             val slider = brightSliderRef
             if (slider != null && !slider.isDragging) {
-                val raw = readBrightnessValue()
-                if (raw > slider.getMax() && raw <= 4095) {
-                    slider.setMax(4095)
+                val curMax = slider.getMax()
+                val raw = readBrightnessValue(curMax)
+                if (raw > curMax && raw <= 65535) {
+                    val bumpedMax = when {
+                        raw > 4095 -> 16383
+                        raw > 2047 -> 4095
+                        else -> 2047
+                    }
+                    slider.setMax(maxOf(bumpedMax, raw))
                 }
                 slider.setProgressSilently(raw.coerceAtLeast(1))
             }
@@ -198,19 +205,26 @@ class QuickToolsOverlay(
 
         // --- 1. Brightness Pill Row (Samsung One UI style) ---
         if (config.showBrightnessSliderInQuickTools) {
-            val initialBright = readBrightnessValue()
-            val initialMax = if (initialBright > 255) 4095 else 255
-            var autoBright = readBrightnessAuto()
+            val initialBright = readBrightnessValue(hwMaxBrightness)
+            val initialMax = maxOf(
+                hwMaxBrightness,
+                when {
+                    initialBright > 4095 -> 16383
+                    initialBright > 255 -> 4095
+                    else -> 255
+                }
+            )
+            val initialAuto = readBrightnessAuto()
 
             val brightRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(if (isLandscape) 26 else 28)
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(if (isLandscape) 28 else 30)
                 ).apply {
                     marginStart = dp(2)
                     marginEnd = dp(2)
-                    bottomMargin = dp(if (isLandscape) 7 else 9)
+                    bottomMargin = dp(if (isLandscape) 6 else 8)
                 }
             }
 
@@ -223,24 +237,25 @@ class QuickToolsOverlay(
                 max = initialMax,
                 initialProgress = initialBright.coerceIn(1, initialMax),
                 activeColor = accent,
-                trackColor = Color.argb(68, 255, 255, 255)
+                trackColor = Color.argb(68, 255, 255, 255),
+                barHeightPx = dp(20).toFloat()
             ) { value ->
                 if (PermissionChecker.canWriteSettings(context)) {
                     try {
-                        if (autoBright) {
+                        if (readBrightnessAuto()) {
                             Settings.System.putInt(
                                 context.contentResolver,
                                 Settings.System.SCREEN_BRIGHTNESS_MODE,
                                 Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
                             )
-                            autoBright = false
                             updateAutoBtnUi(false)
                         }
                         val maxNow = brightSliderRef?.getMax() ?: initialMax
+                        val clamped = value.coerceIn(1, maxNow)
                         Settings.System.putInt(
                             context.contentResolver,
                             Settings.System.SCREEN_BRIGHTNESS,
-                            value.coerceIn(1, maxNow)
+                            clamped
                         )
                     } catch (_: Throwable) { }
                 } else {
@@ -248,7 +263,7 @@ class QuickToolsOverlay(
                     HyperOsHelper.openWriteSettings(context)
                 }
             }.apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(20), 1f)
+                layoutParams = LinearLayout.LayoutParams(0, dp(30), 1f)
             }
             brightSliderRef = brightSlider
 
@@ -257,11 +272,11 @@ class QuickToolsOverlay(
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 paint.isFakeBoldText = true
-                setTextColor(if (autoBright) activeIconTint else Color.WHITE)
-                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginStart = dp(8) }
+                setTextColor(if (initialAuto) activeIconTint else Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginStart = dp(8) }
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(if (autoBright) activeCircleBg else Color.argb(46, 255, 255, 255))
+                    setColor(if (initialAuto) activeCircleBg else Color.argb(46, 255, 255, 255))
                 }
                 setOnClickListener {
                     if (!PermissionChecker.canWriteSettings(context)) {
@@ -269,16 +284,16 @@ class QuickToolsOverlay(
                         HyperOsHelper.openWriteSettings(context)
                         return@setOnClickListener
                     }
-                    autoBright = !readBrightnessAuto()
+                    val nextAuto = !readBrightnessAuto()
                     try {
                         Settings.System.putInt(
                             context.contentResolver,
                             Settings.System.SCREEN_BRIGHTNESS_MODE,
-                            if (autoBright) Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+                            if (nextAuto) Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
                             else Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
                         )
                     } catch (_: Throwable) { }
-                    updateAutoBtnUi(autoBright)
+                    updateAutoBtnUi(nextAuto)
                     for (delayMs in longArrayOf(120L, 350L, 700L, 1200L)) {
                         mainHandler.postDelayed({
                             if (isShowing) syncBrightnessFromSystem()
@@ -318,7 +333,7 @@ class QuickToolsOverlay(
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, dp(24)
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(28)
                     )
                 }
                 val speakerIcon = QuickPanelHeaderIconView(context, currentSpeakerGlyph(), accent).apply {
@@ -335,13 +350,14 @@ class QuickToolsOverlay(
                     max = maxMusic,
                     initialProgress = curMusic,
                     activeColor = accent,
-                    trackColor = Color.argb(68, 255, 255, 255)
+                    trackColor = Color.argb(68, 255, 255, 255),
+                    barHeightPx = dp(20).toFloat()
                 ) { value ->
                     try {
                         audio.setStreamVolume(AudioManager.STREAM_MUSIC, value.coerceIn(0, maxMusic), 0)
                     } catch (_: Throwable) { }
                 }.apply {
-                    layoutParams = LinearLayout.LayoutParams(0, dp(20), 1f)
+                    layoutParams = LinearLayout.LayoutParams(0, dp(28), 1f)
                 }
                 volSliderRef = volSlider
                 volRow.addView(speakerIcon)
@@ -519,10 +535,15 @@ class QuickToolsOverlay(
         )
         val measuredH = card.measuredHeight.coerceAtLeast(dp(140))
         val safeTop = maxOf(screen.topInsetPx, dp(8)) + dp(6)
-        val safeBottom = (screen.heightPx - maxOf(screen.bottomInsetPx, dp(8)) - dp(6) - measuredH)
-            .coerceAtLeast(safeTop)
+        val safeBottomPad = maxOf(screen.bottomInsetPx, dp(8)) + dp(6)
         val desiredAnchorY = if (anchorRawY > 0f) anchorRawY else (screen.heightPx * 0.50f)
-        val resolvedTopMargin = (desiredAnchorY - measuredH / 2f).roundToInt().coerceIn(safeTop, safeBottom)
+        val resolvedTopMargin = computeAnchoredTopMargin(
+            anchorY = desiredAnchorY,
+            cardHeight = measuredH,
+            screenHeight = screen.heightPx,
+            safeTop = safeTop,
+            safeBottomPadding = safeBottomPad
+        )
 
         card.pivotX = if (side == EdgeSide.LEFT) 0f else cardWidth.toFloat()
         card.pivotY = (desiredAnchorY - resolvedTopMargin).coerceIn(dp(24).toFloat(), (measuredH - dp(24)).toFloat())
@@ -718,7 +739,7 @@ class QuickToolsOverlay(
     }
 }
 
-/** Thick rounded pill slider matching Samsung One UI 7 / OHO+ aesthetics. */
+/** Thick rounded pill slider matching Samsung One UI 7 / OHO+ aesthetics with enlarged touch target. */
 @SuppressLint("ViewConstructor")
 private class PillSliderView(
     context: Context,
@@ -726,6 +747,7 @@ private class PillSliderView(
     initialProgress: Int,
     activeColor: Int,
     trackColor: Int,
+    private val barHeightPx: Float,
     private val onProgressChanged: (Int) -> Unit
 ) : View(context) {
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = trackColor }
@@ -759,10 +781,13 @@ private class PillSliderView(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
+        val totalH = height.toFloat()
+        if (w <= 0f || totalH <= 0f) return
+        val h = barHeightPx.coerceIn(10f, totalH)
+        val top = (totalH - h) / 2f
+        val bottom = top + h
         val r = h / 2f
-        rect.set(0f, 0f, w, h)
+        rect.set(0f, top, w, bottom)
         canvas.drawRoundRect(rect, r, r, trackPaint)
         if (progress <= 0) return
         val fraction = (progress.toFloat() / max.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -771,7 +796,7 @@ private class PillSliderView(
         clipPath.reset()
         clipPath.addRoundRect(rect, r, r, Path.Direction.CW)
         canvas.clipPath(clipPath)
-        fillRect.set(0f, 0f, fillW.coerceAtMost(w), h)
+        fillRect.set(0f, top, fillW.coerceAtMost(w), bottom)
         canvas.drawRoundRect(fillRect, r, r, fillPaint)
         canvas.restoreToCount(save)
     }

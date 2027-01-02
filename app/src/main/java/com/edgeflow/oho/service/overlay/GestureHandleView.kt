@@ -146,8 +146,8 @@ class GestureHandleView(
         val c = handleConfig.colorArgb.toInt()
         pillPaint.color = Color.argb(effectiveAlpha, Color.red(c), Color.green(c), Color.blue(c))
 
-        // Draw a sleek slim visual edge bar while keeping the wider touch hit zone invisible
-        val visualBarWidth = (minOf(width.toFloat(), 6f * density)).coerceAtLeast(3f * density)
+        // Scale sleek visual bar subtly with handle width (3dp..8dp) while keeping the wider touch hit zone invisible
+        val visualBarWidth = (width * 0.30f).coerceIn(3f * density, minOf(width.toFloat(), 8f * density))
         val radius = handleConfig.cornerRadiusDp * density
         val vPad = 4f * density
         if (handleConfig.side == EdgeSide.LEFT) {

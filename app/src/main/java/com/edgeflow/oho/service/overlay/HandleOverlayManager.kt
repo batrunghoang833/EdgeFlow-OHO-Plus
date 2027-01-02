@@ -29,9 +29,12 @@ class HandleOverlayManager(
     private val handleParams = LinkedHashMap<String, WindowManager.LayoutParams>()
     private val feedbackView = SwipeFeedbackView(context)
     private var feedbackAttached = false
+    private var lastAppliedLandscape: Boolean? = null
 
     fun apply(config: EdgeFlowConfig, ctx: ContextSnapshot) {
         val screen = ScreenMetricsHelper.read(context)
+        val orientationChanged = lastAppliedLandscape != null && lastAppliedLandscape != ctx.isLandscape
+        lastAppliedLandscape = ctx.isLandscape
         feedbackView.applyConfig(config)
 
         val maxExclusionPx = (198f * screen.density).toInt()
@@ -117,8 +120,9 @@ class HandleOverlayManager(
 
             if (!view.isAttachedToWindow) {
                 SafeWindowManager.addView(wm, view, lp)
-            } else if (geometryChanged) {
+            } else if (geometryChanged || orientationChanged) {
                 SafeWindowManager.updateView(wm, view, lp)
+                view.invalidate()
             }
         }
 

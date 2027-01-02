@@ -77,7 +77,9 @@ class FloatingNavOverlay(
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = (screen.widthPx * 0.2f).toInt()
-            y = (screen.heightPx * (fn.verticalPositionPercent / 100f)).toInt().coerceIn(dp(60), screen.heightPx - dp(90))
+            val minY = maxOf(screen.topInsetPx, dp(24))
+            val maxY = (screen.heightPx - dp(72)).coerceAtLeast(minY)
+            y = (screen.heightPx * (fn.verticalPositionPercent / 100f)).toInt().coerceIn(minY, maxY)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES

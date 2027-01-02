@@ -14,6 +14,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.hardware.display.DisplayManager
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
@@ -78,15 +79,31 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
     private lateinit var controlCenterAutomator: ControlCenterToggleAutomator
 
     private var cameraManager: CameraManager? = null
+    private var displayManager: DisplayManager? = null
     private var torchCameraId: String? = null
     @Volatile private var torchEnabled = false
 
     private var currentConfig: EdgeFlowConfig = EdgeFlowConfig()
     private var currentContext = ContextSnapshot()
     private var lastAnchorY = 800f
+    private var lastQuickToolsSide: EdgeSide = EdgeSide.RIGHT
     private var lastRealAppPackage: String = ""
     private var currentRealAppPackage: String = ""
     private var bypassAutoBankUntilExitPkg: String = ""
+    private var lastDisplayRotation: Int = -1
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != android.view.Display.DEFAULT_DISPLAY) return
+            val rot = displayManager?.getDisplay(displayId)?.rotation ?: return
+            if (rot != lastDisplayRotation) {
+                lastDisplayRotation = rot
+                handleOrientationTransition()
+            }
+        }
+    }
 
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
@@ -115,6 +132,7 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
         initTorch()
         initOverlays()
         registerScreenReceiver()
+        registerDisplayListener()
 
         currentConfig = app.repository.config.value
         refreshContextSnapshot()
@@ -198,7 +216,8 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
             wm = wm,
             appCatalog = app.appCatalog,
             onOpenRecents = { performGlobalAction(GLOBAL_ACTION_RECENTS) },
-            onPreviousApp = { switchToPreviousApp() }
+            onPreviousApp = { switchToPreviousApp() },
+            onLaunchBankApp = { pkg -> enterBankMode(pkg) }
         )
         touchpadOverlay = VirtualTouchpadOverlay(
             service = this,
@@ -277,9 +296,30 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
         }
     }
 
+    private fun registerDisplayListener() {
+        try {
+            val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
+            displayManager = dm
+            lastDisplayRotation = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.rotation ?: -1
+            dm.registerDisplayListener(displayListener, mainHandler)
+        } catch (_: Throwable) { }
+    }
+
+    private fun handleOrientationTransition() {
+        // Dismiss transient modals so they don't stay off-screen after rotating
+        dismissModals(except = null)
+        refreshContextSnapshot()
+        mainHandler.postDelayed({
+            if (isRunning && instance === this) refreshContextSnapshot()
+        }, 160L)
+        mainHandler.postDelayed({
+            if (isRunning && instance === this) refreshContextSnapshot()
+        }, 420L)
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        refreshContextSnapshot()
+        handleOrientationTransition()
     }
 
     override fun onInterrupt() {
@@ -300,7 +340,9 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
         isRunning = false
         if (instance === this) instance = null
         try { unregisterReceiver(screenReceiver) } catch (_: Throwable) { }
+        try { displayManager?.unregisterDisplayListener(displayListener) } catch (_: Throwable) { }
         try { cameraManager?.unregisterTorchCallback(torchCallback) } catch (_: Throwable) { }
+        mainHandler.removeCallbacksAndMessages(null)
         serviceScope.cancel()
         if (::handleManager.isInitialized) handleManager.releaseAll()
         if (::quickToolsOverlay.isInitialized) quickToolsOverlay.dismiss()
@@ -477,6 +519,7 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
 
             ActionType.QUICK_TOOLS -> {
                 dismissModals(except = ActionType.QUICK_TOOLS)
+                lastQuickToolsSide = side
                 quickToolsOverlay.toggle(currentConfig, side, lastAnchorY)
             }
             ActionType.TASK_SWITCHER -> {
@@ -627,11 +670,11 @@ class EdgeFlowAccessibilityService : AccessibilityService(), HandleGestureListen
             QuickToolItem.POWER_MENU -> executeAction(GestureBinding(ActionType.POWER_MENU), EdgeSide.RIGHT)
             QuickToolItem.VIRTUAL_TOUCHPAD -> touchpadOverlay.toggle(currentConfig)
             QuickToolItem.TASK_SWITCHER -> taskSwitcherOverlay.toggle(
-                currentConfig, EdgeSide.RIGHT, app.repository.recentPackages.value
+                currentConfig, lastQuickToolsSide, app.repository.recentPackages.value
             )
-            QuickToolItem.QUICK_LAUNCHER -> quickLauncherOverlay.toggle(currentConfig, EdgeSide.RIGHT)
+            QuickToolItem.QUICK_LAUNCHER -> quickLauncherOverlay.toggle(currentConfig, lastQuickToolsSide)
             QuickToolItem.FLOATING_NAV -> floatingNavOverlay.toggle(currentConfig)
-            QuickToolItem.PIE_MENU -> radialPieOverlay.show(currentConfig, EdgeSide.RIGHT, lastAnchorY)
+            QuickToolItem.PIE_MENU -> radialPieOverlay.toggle(currentConfig, lastQuickToolsSide, lastAnchorY)
             QuickToolItem.PAUSE_HANDLES -> app.repository.update { it.copy(paused = !it.paused) }
             QuickToolItem.BANK_MODE -> enterBankMode(null)
         }

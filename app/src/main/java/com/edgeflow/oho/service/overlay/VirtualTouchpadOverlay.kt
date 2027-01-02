@@ -100,8 +100,9 @@ class VirtualTouchpadOverlay(
         }
 
         val padAlpha = (tp.padOpacityPercent * 2.55f).toInt().coerceIn(75, 255)
-        val padWidth = minOf((screen.widthPx * 0.88f).toInt(), dp(360))
-        val padHeight = (tp.padHeightDp * density).toInt().coerceIn(dp(130), dp(320))
+        val padWidth = minOf((screen.widthPx * (if (screen.isLandscape) 0.52f else 0.88f)).toInt(), dp(360))
+        val maxLandscapePadH = if (screen.isLandscape) (screen.heightPx * 0.56f).toInt().coerceAtLeast(dp(120)) else dp(320)
+        val padHeight = (tp.padHeightDp * density).toInt().coerceIn(dp(120), maxLandscapePadH)
         val accent = tp.cursorColorArgb.toInt()
 
         val root = FrameLayout(service)
@@ -236,12 +237,14 @@ class VirtualTouchpadOverlay(
 
         upBtn.setOnClickListener {
             resetAutoHide()
-            dispatchSwipe(cursorX, screen.heightPx * 0.35f, cursorX, screen.heightPx * 0.72f, 260L)
+            val cur = ScreenMetricsHelper.read(service)
+            dispatchSwipe(cursorX, cur.heightPx * 0.35f, cursorX, cur.heightPx * 0.72f, 260L)
         }
 
         downBtn.setOnClickListener {
             resetAutoHide()
-            dispatchSwipe(cursorX, screen.heightPx * 0.72f, cursorX, screen.heightPx * 0.35f, 260L)
+            val cur = ScreenMetricsHelper.read(service)
+            dispatchSwipe(cursorX, cur.heightPx * 0.72f, cursorX, cur.heightPx * 0.35f, 260L)
         }
 
         backBtn.setOnClickListener {
@@ -362,7 +365,10 @@ class VirtualTouchpadOverlay(
     }
 
     private fun dispatchTap(x: Float, y: Float, durationMs: Long) {
-        val path = Path().apply { moveTo(x, y) }
+        val path = Path().apply {
+            moveTo(x, y)
+            lineTo(x, y)
+        }
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceAtLeast(25L))
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         try {
